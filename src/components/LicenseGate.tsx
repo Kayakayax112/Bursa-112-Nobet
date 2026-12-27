@@ -153,7 +153,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                 <p className="text-base font-extrabold text-slate-900 leading-snug">
                   {mode === 'DEVICE_FULL'
                     ? 'Bu lisans kodu başka bir cihazda aktif. Yeni cihaz tanımlamak için iletişime geçin.'
-                    : '3 günlük demo süreniz dolmuştur. Tam sürüm için iletişime geçin.'}
+                    : 'Demo süreniz dolmuştur. Tam sürüm için iletişime geçin.'}
                 </p>
                 <div className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm font-bold text-slate-800">
                   <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
