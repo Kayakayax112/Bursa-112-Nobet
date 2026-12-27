@@ -748,7 +748,7 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
             <div className="text-xs font-semibold text-amber-950">
               {confirmAction === 'EMPTY'
                 ? 'Personel listesi korunarak önceki ay nöbetleri, sabit SRC, izin, eğitim ve özel istek kayıtları yeni ay için temizlenecek. Onaylıyor musunuz?'
-                : 'Mevcut veriler Ulus Merkez 42 Nolu ASHİ örnek Ekim 2026 verileriyle değiştirilecek. Onaylıyor musunuz?'}
+                : 'Mevcut veriler Bursa 112 ASHİ Nöbet örnek Ekim 2026 verileriyle değiştirilecek. Onaylıyor musunuz?'}
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button

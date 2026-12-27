@@ -160,7 +160,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
           title: 'Geçersiz veya Uyumsuz Yedek Dosyası',
           message:
             validation.errorMessage ||
-            'Dosya içeriği Ulus Nöbet Listesi şemasıyla uyumlu değil. Mevcut verileriniz korunmuştur.',
+            'Dosya içeriği Bursa 112 ASHİ Nöbet şemasıyla uyumlu değil. Mevcut verileriniz korunmuştur.',
         });
       }
     } catch (err: any) {
@@ -261,7 +261,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
                 Yedekleme ve Geri Yükleme Sistemi
               </h2>
               <p className="text-xs text-indigo-200 mt-0.5">
-                Ulus Nöbet Listesi · Merkez 42 Nolu ASHİ · Taşınabilir Veri Yönetimi
+                Bursa 112 ASHİ Nöbet · Ulus Nokta Katkılarıyla... · Taşınabilir Veri Yönetimi
               </p>
             </div>
           </div>
@@ -318,7 +318,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
               </div>
 
               <div className="text-xs text-amber-950/90 leading-relaxed">
-                <strong className="text-amber-900 font-bold">&quot;{importedFileName}&quot;</strong> dosyası geçerli ve güvenli bir Ulus Nöbet Listesi yedeğidir. Dosya içindeki tüm kayıtların özeti aşağıdadır:
+                <strong className="text-amber-900 font-bold">&quot;{importedFileName}&quot;</strong> dosyası geçerli ve güvenli bir Bursa 112 ASHİ Nöbet yedeğidir. Dosya içindeki tüm kayıtların özeti aşağıdadır:
               </div>
 
               {/* Summary Stats Grid */}
@@ -579,7 +579,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
         {/* Modal Footer */}
         <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
           <div className="text-[11px] text-slate-500 font-mono">
-            Ulus Nöbet Listesi v1.0.0 · UTF-8 JSON Standardı
+            Bursa 112 ASHİ Nöbet v1.0.0 · UTF-8 JSON Standardı
           </div>
           <button
             type="button"

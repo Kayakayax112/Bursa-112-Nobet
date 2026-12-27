@@ -315,7 +315,7 @@ export function generateSchedulePdfDocument(
     };
   };
 
-  const titleText = `${monthYearUpper} - ULUS NÖBET LİSTESİ (MERKEZ 42 NOLU ASHİ)`;
+  const titleText = `${monthYearUpper} - BURSA 112 ASHİ NÖBET`;
 
   const pdf = new jsPDF({
     orientation: spec.orientation,

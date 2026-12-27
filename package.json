@@ -2,8 +2,8 @@
   "name": "ulus-nobet-listesi",
   "private": true,
   "version": "1.0.0",
-  "description": "Ulus Nöbet Listesi - Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu Nöbet Çizelgeleme Sistemi",
-  "author": "Merkez 42 Nolu ASHİ",
+  "description": "Bursa 112 ASHİ Nöbet - Ulus Nokta Katkılarıyla...",
+  "author": "Ulus Nokta Katkılarıyla...",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -65,7 +65,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Ulus Nöbet Listesi",
+      "shortcutName": "Bursa 112 ASHİ Nöbet",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico"

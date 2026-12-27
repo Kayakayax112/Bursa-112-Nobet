@@ -856,7 +856,7 @@ export async function createMonthlyExcel(
   const statsList = calculatePersonnelStatistics(assignments, summaries, data);
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Ulus Nöbet Listesi (Merkez 42 Nolu ASHİ)';
+  workbook.creator = 'Bursa 112 ASHİ Nöbet (Ulus Nokta Katkılarıyla...)';
   workbook.created = new Date();
 
   // ============================================================================
@@ -1101,7 +1101,7 @@ export async function createMonthlyExcel(
 
   dailyRoleSheet.mergeCells('A1:F1');
   const roleTitle = dailyRoleSheet.getCell('A1');
-  roleTitle.value = `ULUS NÖBET LİSTESİ (E.S. / YSP / SRC GÜNLÜK EKİP DAĞILIMI) — ${monthYearUpper}`;
+  roleTitle.value = `BURSA 112 ASHİ NÖBET (E.S. / YSP / SRC GÜNLÜK EKİP DAĞILIMI) — ${monthYearUpper}`;
   applyCellStyles(roleTitle, 'TABLE_HEADER_DARK', {
     fillArgb: 'FFF1F5F9',
     fontArgb: 'FF0F172A',

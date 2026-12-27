@@ -13,8 +13,8 @@ import {
 
 export const BACKUP_SCHEMA = 'ulus-nobet-listesi-backup-v1';
 export const BACKUP_VERSION = 1;
-export const APP_NAME = 'Ulus Nöbet Listesi';
-export const STATION_NAME = 'Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu';
+export const APP_NAME = 'Bursa 112 ASHİ Nöbet';
+export const STATION_NAME = 'Ulus Nokta Katkılarıyla...';
 
 export const STORAGE_KEY = 'ulus_nobet_listesi_merkez42_v1';
 export const SCHEDULE_STORAGE_KEY = 'ulus_nobet_listesi_merkez42_schedule_v1';

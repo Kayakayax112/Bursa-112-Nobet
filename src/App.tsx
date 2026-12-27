@@ -729,19 +729,19 @@ function SchedulerApp({
               />
             </button>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col">
                 <a
                   href="#top"
                   onClick={(e) => {
                     e.preventDefault();
                     setCurrentStep(0);
                   }}
-                  className="text-lg sm:text-xl font-extrabold tracking-tight text-white hover:text-sky-200 transition-colors"
+                  className="text-lg sm:text-xl font-extrabold tracking-tight text-white hover:text-sky-200 transition-colors leading-tight"
                 >
-                  Ulus Nöbet Listesi
+                  Bursa 112 ASHİ Nöbet
                 </a>
-                <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-red-600/90 text-white rounded-md border border-red-400/40">
-                  Merkez 42 Nolu ASHİ
+                <span className="text-[11px] sm:text-xs font-semibold text-amber-300/95 tracking-wide leading-snug">
+                  Ulus Nokta Katkılarıyla...
                 </span>
               </div>
               <p className="text-xs text-indigo-200 mt-0.5 font-mono tabular-nums">
@@ -996,7 +996,7 @@ function SchedulerApp({
               draggable={false}
             />
             <span className="font-semibold text-slate-200">
-              Ulus Nöbet Listesi (Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu)
+              Bursa 112 ASHİ Nöbet — Ulus Nokta Katkılarıyla...
             </span>
           </div>
           <span>

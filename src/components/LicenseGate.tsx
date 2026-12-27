@@ -54,10 +54,10 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
             />
           </div>
           <h1 className="text-xl font-extrabold tracking-tight text-white">
-            Ulus Nöbet Listesi
+            Bursa 112 ASHİ Nöbet
           </h1>
-          <p className="text-xs font-semibold text-indigo-200 mt-1">
-            Merkez 42 Nolu ASHİ · Lisans Doğrulama
+          <p className="text-xs font-semibold text-amber-300/95 mt-1">
+            Ulus Nokta Katkılarıyla...
           </p>
         </div>
 

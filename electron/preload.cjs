@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   isDesktop: true,
   platform: process.platform,
-  appName: 'Ulus Nöbet Listesi - Merkez 42 Nolu ASHİ',
+  appName: 'Bursa 112 ASHİ Nöbet - Ulus Nokta Katkılarıyla...',
   version: '1.0.0',
   saveBackupFile: (defaultFilename, contentString) =>
     ipcRenderer.invoke('backup:save-file', { defaultFilename, contentString }),

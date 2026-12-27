@@ -113,7 +113,7 @@ ipcMain.handle('backup:save-file', async (_event, payload) => {
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
 
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      title: 'Ulus Nöbet Listesi - Tam Yedek Dosyası Kaydet',
+      title: 'Bursa 112 ASHİ Nöbet - Tam Yedek Dosyası Kaydet',
       defaultPath: defaultFilename,
       filters: [
         { name: 'JSON Yedek Dosyası (*.json)', extensions: ['json'] },
@@ -136,7 +136,7 @@ ipcMain.handle('backup:read-file', async () => {
   try {
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-      title: 'Ulus Nöbet Listesi - Yedek Dosyası Seç ve Geri Yükle',
+      title: 'Bursa 112 ASHİ Nöbet - Yedek Dosyası Seç ve Geri Yükle',
       properties: ['openFile'],
       filters: [
         { name: 'JSON Yedek Dosyası (*.json)', extensions: ['json'] },
@@ -167,7 +167,7 @@ function createMainWindow() {
     minHeight: 720,
     show: true,
     center: true,
-    title: 'Ulus Nöbet Listesi - Merkez 42 Nolu ASHİ',
+    title: 'Bursa 112 ASHİ Nöbet - Ulus Nokta Katkılarıyla...',
     icon: appIcon && !appIcon.isEmpty() ? appIcon : iconPath,
     backgroundColor: '#0f172a',
     autoHideMenuBar: true,

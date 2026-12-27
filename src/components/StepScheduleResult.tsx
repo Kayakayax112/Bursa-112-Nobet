@@ -887,7 +887,7 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
               {monthYearUpper} AYLIK NÖBET LİSTESİ HAZIR
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Ulus Nöbet Listesi (Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu) · 1 {monthNameTR} –{' '}
+              Bursa 112 ASHİ Nöbet · Ulus Nokta Katkılarıyla... · 1 {monthNameTR} –{' '}
               {result.assignments.length} {monthNameTR} {year}
             </p>
           </div>
@@ -3055,8 +3055,11 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
       {/* TAB 3: A4 Portrait Single-Page Badge PDF Preview */}
       {activeTab === 'BW_PREVIEW' && (
         <section className="bg-white border border-slate-300 shadow-lg rounded-xl p-[14pt] max-w-[595pt] mx-auto">
-          <div className="text-center font-bold text-[12pt] text-[#334155] mb-[8pt] tracking-tight">
-            {monthYearUpper} - ULUS NÖBET LİSTESİ (MERKEZ 42 NOLU ASHİ)
+          <div className="text-center font-bold text-[12pt] text-[#334155] tracking-tight">
+            {monthYearUpper} - BURSA 112 ASHİ NÖBET
+          </div>
+          <div className="text-center text-[8.5pt] font-medium text-slate-500 mb-[8pt]">
+            Ulus Nokta Katkılarıyla...
           </div>
 
           <table className="w-full border border-slate-400 border-collapse table-fixed">

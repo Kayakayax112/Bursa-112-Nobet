@@ -115,7 +115,7 @@ export function createBackupFile(
 
   const meta: UlusNobetBackupMetadata = {
     app: 'ulus-nobet-listesi',
-    stationName: 'Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu',
+    stationName: 'Ulus Nokta Katkılarıyla...',
     version: '1.0.0',
     schemaVersion: 1,
     backupDate: now.toISOString(),
@@ -294,7 +294,7 @@ export function validateAndParseBackup(rawText: string): BackupValidationResult 
     const msg = err instanceof Error ? err.message : 'Sözdizimi hatası';
     return {
       isValid: false,
-      errorMessage: `Geçersiz JSON formatı: ${msg}. Lütfen doğru bir Ulus Nöbet yedek dosyası (.json) seçtiğinizden emin olun.`,
+      errorMessage: `Geçersiz JSON formatı: ${msg}. Lütfen doğru bir Bursa 112 ASHİ Nöbet yedek dosyası (.json) seçtiğinizden emin olun.`,
     };
   }
 
@@ -322,7 +322,7 @@ export function validateAndParseBackup(rawText: string): BackupValidationResult 
     if (meta.app && meta.app !== 'ulus-nobet-listesi') {
       return {
         isValid: false,
-        errorMessage: `Uyumsuz uygulama yedeği: Bu dosya "${meta.app}" uygulamasına ait. Yalnızca Ulus Nöbet Listesi yedekleri yüklenebilir.`,
+        errorMessage: `Uyumsuz uygulama yedeği: Bu dosya "${meta.app}" uygulamasına ait. Yalnızca Bursa 112 ASHİ Nöbet yedekleri yüklenebilir.`,
       };
     }
 
