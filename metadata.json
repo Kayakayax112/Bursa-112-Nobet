@@ -1,0 +1,6 @@
+{
+  "name": "Ulus Nöbet Listesi (Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu)",
+  "description": "Merkez 42 Nolu Acil Sağlık Hizmetleri İstasyonu (Ulus) için kısıt tabanlı aylık nöbet çizelgeleme ve doğrulama sistemi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
