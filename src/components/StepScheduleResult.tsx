@@ -23,9 +23,12 @@ import {
   WORKER_DRIVER_ID,
 } from '../types/models';
 import {
+  buildCalendarPdfWeeks,
+  CALENDAR_WEEKDAYS_TR,
   exportScheduleToPdf,
-  formatPersonBadgeName,
-  getPersonBadgeStyle,
+  formatRoleDutyLines,
+  getCalendarPdfTitle,
+  getPdfExportFilename,
 } from '../export/pdfExporter';
 import {
   exportScheduleToExcel,
@@ -112,7 +115,7 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
   const [pdfLayoutMode, setPdfLayoutMode] = useState<'AUTO_READABLE' | 'SINGLE_PAGE'>(
     'SINGLE_PAGE'
   );
-  const [pdfOrientation, setPdfOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [pdfOrientation, setPdfOrientation] = useState<'portrait' | 'landscape'>('landscape');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [userTemplateFile, setUserTemplateFile] = useState<File | null>(null);
@@ -902,8 +905,8 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
               aria-label="PDF Sayfa Düzeni"
               className="px-3 py-2.5 text-xs font-bold bg-slate-100 border border-slate-300 rounded-xl text-slate-900"
             >
-              <option value="SINGLE_PAGE">PDF: A4 Dikey Tek Sayfa (Özel Kutucuklu)</option>
-              <option value="AUTO_READABLE">PDF: Standart A4 Sayfa Düzeni</option>
+              <option value="SINGLE_PAGE">PDF: A4 Yatay Takvim (Siyah-Beyaz)</option>
+              <option value="AUTO_READABLE">PDF: Standart A4 Takvim Düzeni</option>
             </select>
 
             <select
@@ -914,14 +917,15 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
               aria-label="PDF Yönü"
               className="px-3 py-2.5 text-xs font-bold bg-slate-100 border border-slate-300 rounded-xl text-slate-900"
             >
-              <option value="portrait">A4 Dikey (Önerilen Tek Sayfa)</option>
-              <option value="landscape">A4 Yatay</option>
+              <option value="landscape">A4 Yatay (Önerilen Takvim)</option>
+              <option value="portrait">A4 Dikey</option>
             </select>
 
             <button
               type="button"
               disabled={exportingPdf}
               onClick={handleDownloadPdf}
+              title={`A4 tek sayfa siyah-beyaz takvim PDF indir (${getPdfExportFilename(month)})`}
               className="inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 rounded-xl shadow-md disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
             >
               <FileText className="w-4 h-4 text-amber-400" />
@@ -932,7 +936,7 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
               type="button"
               disabled={exportingExcel}
               onClick={handleDownloadExcel}
-              title={`Profesyonel Excel şablonunu indir (UlusNobet-${monthNameTR}-${year}.xlsx)`}
+              title={`Profesyonel Excel şablonunu indir (${monthNameTR} Nöbet.xlsx)`}
               className="inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-xl shadow-md shadow-emerald-600/25 disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -3052,128 +3056,129 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
         </section>
       )}
 
-      {/* TAB 3: A4 Portrait Single-Page Badge PDF Preview */}
-      {activeTab === 'BW_PREVIEW' && (
-        <section className="bg-white border border-slate-300 shadow-lg rounded-xl p-[14pt] max-w-[595pt] mx-auto">
-          <div className="text-center font-bold text-[12pt] text-[#334155] tracking-tight">
-            {monthYearUpper} - BURSA 112 ASHİ NÖBET
-          </div>
-          <div className="text-center text-[8.5pt] font-medium text-slate-500 mb-[8pt]">
-            Ulus Nokta Katkılarıyla...
-          </div>
+      {/* TAB 3: A4 Landscape Grayscale Calendar PDF Preview */}
+      {activeTab === 'BW_PREVIEW' && (() => {
+        const calendarWeeks = buildCalendarPdfWeeks(year, month, result.assignments);
+        const calendarTitle = getCalendarPdfTitle(year, month);
+        const dutyCellHeightClass =
+          calendarWeeks.length >= 6
+            ? 'h-[86px]'
+            : calendarWeeks.length === 5
+            ? 'h-[104px]'
+            : 'h-[130px]';
 
-          <table className="w-full border border-slate-400 border-collapse table-fixed">
-            <colgroup>
-              <col className="w-[17.65%]" />
-              <col className="w-[27.45%]" />
-              <col className="w-[27.45%]" />
-              <col className="w-[27.45%]" />
-            </colgroup>
-            <thead>
-              <tr className="bg-slate-100 border-b border-slate-400 text-[9.5pt] font-bold text-slate-800 h-[20pt]">
-                <th className="border-r border-slate-300 text-center">TARİH</th>
-                <th className="border-r border-slate-300 text-center">E.S.</th>
-                <th className="border-r border-slate-300 text-center">YSP</th>
-                <th className="text-center">SRC</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.assignments.map((day) => {
-                const dayShort = getDayOfWeekTR(day.date, false);
-                const isWeekend = dayShort === 'Cmt' || dayShort === 'Paz';
+        return (
+          <section className="bg-white border border-slate-300 shadow-lg rounded-xl p-4 sm:p-5 max-w-[1160px] mx-auto overflow-x-auto">
+            <div className="min-w-[820px]">
+              <div className="text-center font-extrabold text-[18px] text-black tracking-wide mb-2.5 uppercase">
+                {calendarTitle}
+              </div>
 
-                const renderPdfBadgeCell = (segs: AssignmentSegment[]) => {
-                  if (segs.length === 0) return null;
-                  if (segs.length === 1) {
-                    const s = segs[0];
-                    const isWorker = isWorkerDriverId(s.personId);
-                    const rawName = resolvePersonName(s.personId);
-                    const displayName = formatPersonBadgeName(rawName);
-                    const pIdx = data.personnel.findIndex((p) => p.id === s.personId);
-                    const badgeStyle = isWorker
-                      ? { bgHex: '#334155', textHex: '#FFFFFF' as const }
-                      : getPersonBadgeStyle(rawName, pIdx >= 0 ? pIdx : 0);
-
-                    return (
-                      <div className="flex items-center justify-center w-full h-full">
-                        <span
+              <table className="w-full border-collapse table-fixed border-2 border-slate-900">
+                <thead>
+                  <tr>
+                    {CALENDAR_WEEKDAYS_TR.map((dayLabel, idx) => {
+                      const isWeekendCol = idx === 5 || idx === 6;
+                      return (
+                        <th
+                          key={dayLabel}
                           style={{
-                            backgroundColor: badgeStyle.bgHex,
-                            color: badgeStyle.textHex,
-                            borderRadius: '4.5pt',
-                            padding: '3pt 8pt',
-                            fontSize: '8.8pt',
-                            lineHeight: '1.05',
-                            width: '87%',
                             WebkitPrintColorAdjust: 'exact',
                             printColorAdjust: 'exact',
                           }}
-                          className="inline-flex items-center justify-center font-bold text-center truncate"
+                          className={`border border-slate-900 py-2 px-1 text-center text-[11px] font-extrabold text-black tracking-wide ${
+                            isWeekendCol ? 'bg-[#d1d5db]' : 'bg-[#f3f4f6]'
+                          }`}
                         >
-                          {displayName}
-                        </span>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div className="flex items-center justify-center gap-1 w-full h-full px-1">
-                      {segs.map((s, i) => {
-                        const isWorker = isWorkerDriverId(s.personId);
-                        const rawName = resolvePersonName(s.personId);
-                        const displayName = formatPersonBadgeName(rawName);
-                        const pIdx = data.personnel.findIndex((p) => p.id === s.personId);
-                        const badgeStyle = isWorker
-                          ? { bgHex: '#334155', textHex: '#FFFFFF' as const }
-                          : getPersonBadgeStyle(rawName, pIdx >= 0 ? pIdx : i);
-                        return (
-                          <span
-                            key={i}
+                          {dayLabel}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {calendarWeeks.map((week) => (
+                    <React.Fragment key={week.weekIndex}>
+                      {/* Day numbers row */}
+                      <tr>
+                        {week.cells.map((cell) => (
+                          <td
+                            key={`num-${week.weekIndex}-${cell.weekdayIndex}`}
                             style={{
-                              backgroundColor: badgeStyle.bgHex,
-                              color: badgeStyle.textHex,
-                              borderRadius: '4pt',
-                              padding: '3pt 4pt',
-                              fontSize: '7.8pt',
-                              lineHeight: '1.05',
-                              width: '46%',
                               WebkitPrintColorAdjust: 'exact',
                               printColorAdjust: 'exact',
                             }}
-                            className="inline-flex items-center justify-center font-bold text-center truncate"
+                            className={`border border-slate-700 py-1 px-1 text-center text-[12px] font-extrabold text-black ${
+                              cell.isGrayCell ? 'bg-[#e2e4e8]' : 'bg-white'
+                            }`}
                           >
-                            {displayName}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  );
-                };
+                            {cell.dayOfMonth !== null ? cell.dayOfMonth : '\u00A0'}
+                          </td>
+                        ))}
+                      </tr>
+                      {/* Stacked uppercase E.S. / YSP / SRC duty boxes row */}
+                      <tr>
+                        {week.cells.map((cell) => {
+                          const esLines = cell.assignment
+                            ? formatRoleDutyLines(cell.assignment.es, resolvePersonName)
+                            : [];
+                          const yspLines = cell.assignment
+                            ? formatRoleDutyLines(cell.assignment.ysp, resolvePersonName)
+                            : [];
+                          const srcLines = cell.assignment
+                            ? formatRoleDutyLines(cell.assignment.src, resolvePersonName)
+                            : [];
+                          const groups = [esLines, yspLines, srcLines].filter(
+                            (g) => g.length > 0
+                          );
+                          const totalLines = groups.reduce((acc, g) => acc + g.length, 0);
+                          const textSizeClass =
+                            totalLines <= 3
+                              ? 'text-[10.5px]'
+                              : totalLines === 4
+                              ? 'text-[9.5px]'
+                              : 'text-[8.5px]';
 
-                return (
-                  <tr
-                    key={day.date}
-                    className={`border-b border-slate-300 h-[19.5pt] ${
-                      isWeekend ? 'bg-slate-50/80' : 'bg-white'
-                    }`}
-                  >
-                    <td className="border-r border-slate-300 text-center font-bold text-[8.6pt] text-slate-800 whitespace-nowrap px-1">
-                      {day.dayOfMonth} {monthNameTR} {dayShort}
-                    </td>
-                    <td className="border-r border-slate-300 align-middle px-1">
-                      {renderPdfBadgeCell(day.es)}
-                    </td>
-                    <td className="border-r border-slate-300 align-middle px-1">
-                      {renderPdfBadgeCell(day.ysp)}
-                    </td>
-                    <td className="align-middle px-1">{renderPdfBadgeCell(day.src)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
+                          return (
+                            <td
+                              key={`duty-${week.weekIndex}-${cell.weekdayIndex}`}
+                              style={{
+                                WebkitPrintColorAdjust: 'exact',
+                                printColorAdjust: 'exact',
+                              }}
+                              className={`border border-slate-700 border-b-2 border-b-slate-900 ${dutyCellHeightClass} px-1 py-1 align-middle text-center ${
+                                cell.isGrayCell ? 'bg-[#e2e4e8]' : 'bg-white'
+                              }`}
+                            >
+                              {groups.length > 0 && (
+                                <div
+                                  className={`flex flex-col items-center justify-center leading-tight font-bold text-black ${textSizeClass} ${
+                                    totalLines <= 3 ? 'gap-1.5' : 'gap-0.5'
+                                  }`}
+                                >
+                                  {groups.map((lines, gIdx) => (
+                                    <div key={gIdx} className="w-full text-center">
+                                      {lines.map((line, lIdx) => (
+                                        <div key={lIdx} className="truncate">
+                                          {line}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* TAB 4: Final Validator Report (Section 44) */}
       {activeTab === 'VALIDATOR' && (

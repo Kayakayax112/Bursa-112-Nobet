@@ -53,6 +53,7 @@ import {
 } from './services/backupService';
 import {
   getStoredLicenseCode,
+  LICENSE_GATE_ENABLED,
   saveStoredLicenseCode,
   verifyLicenseCode,
 } from './services/licenseService';
@@ -611,7 +612,7 @@ function SchedulerApp({
       setQuickExporting('PDF');
       await exportScheduleToPdf(scheduleResult.assignments, workspace, {
         layoutMode: 'SINGLE_PAGE',
-        orientation: 'portrait',
+        orientation: 'landscape',
       });
     } finally {
       setQuickExporting('NONE');
@@ -753,15 +754,17 @@ function SchedulerApp({
           {/* Prominent High-Visibility Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
             {/* License Code Switch Button */}
-            <button
-              type="button"
-              onClick={onChangeLicenseCode}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-100 bg-slate-800/90 hover:bg-slate-700 rounded-xl shadow-md border border-slate-500/50 transition-all cursor-pointer whitespace-nowrap"
-              title="Lisans kodunu değiştir"
-            >
-              <KeyRound className="w-4 h-4 text-amber-300" />
-              <span>Kodu Değiştir</span>
-            </button>
+            {LICENSE_GATE_ENABLED && (
+              <button
+                type="button"
+                onClick={onChangeLicenseCode}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-100 bg-slate-800/90 hover:bg-slate-700 rounded-xl shadow-md border border-slate-500/50 transition-all cursor-pointer whitespace-nowrap"
+                title="Lisans kodunu değiştir"
+              >
+                <KeyRound className="w-4 h-4 text-amber-300" />
+                <span>Kodu Değiştir</span>
+              </button>
+            )}
 
             {/* Backup & Restore System Trigger */}
             <button
@@ -1024,12 +1027,17 @@ type AppLicenseState = LicenseGateMode | 'OPEN';
 
 export default function App() {
   const [licenseCode, setLicenseCode] = useState<string>(() => getStoredLicenseCode());
-  const [licenseState, setLicenseState] = useState<AppLicenseState>(() =>
-    getStoredLicenseCode() ? 'CHECKING' : 'ENTER_CODE'
-  );
+  const [licenseState, setLicenseState] = useState<AppLicenseState>(() => {
+    if (!LICENSE_GATE_ENABLED) return 'OPEN';
+    return getStoredLicenseCode() ? 'CHECKING' : 'ENTER_CODE';
+  });
   const abortRef = useRef<AbortController | null>(null);
 
   const runLicenseCheck = useCallback(async (rawCode: string) => {
+    if (!LICENSE_GATE_ENABLED) {
+      setLicenseState('OPEN');
+      return;
+    }
     const trimmed = rawCode.trim();
     if (!trimmed) {
       setLicenseState('ENTER_CODE');
@@ -1053,8 +1061,12 @@ export default function App() {
     }
   }, []);
 
-  // Always validate the stored license code whenever the app opens
+  // Always validate the stored license code whenever the app opens (when enabled)
   useEffect(() => {
+    if (!LICENSE_GATE_ENABLED) {
+      setLicenseState('OPEN');
+      return;
+    }
     const saved = getStoredLicenseCode();
     if (saved) {
       setLicenseCode(saved);
@@ -1089,7 +1101,7 @@ export default function App() {
     setLicenseState('ENTER_CODE');
   };
 
-  if (licenseState !== 'OPEN') {
+  if (LICENSE_GATE_ENABLED && licenseState !== 'OPEN') {
     return (
       <LicenseGate
         mode={licenseState}

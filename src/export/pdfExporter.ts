@@ -2,10 +2,11 @@ import { jsPDF } from 'jspdf';
 import {
   AssignmentSegment,
   DailyAssignment,
-  formatMonthYearTR,
-  getDayOfWeekTR,
+  getDaysInMonth,
   getWorkerDriverDisplayNameById,
+  isTurkishOfficialHoliday,
   isWorkerDriverId,
+  makeDateStr,
   Person,
   StationWorkspaceData,
   TURKISH_MONTHS,
@@ -14,6 +15,21 @@ import {
 export interface PdfExportOptions {
   layoutMode?: 'AUTO_READABLE' | 'SINGLE_PAGE';
   orientation?: 'portrait' | 'landscape';
+}
+
+export interface PdfCalendarCell {
+  dateStr: string | null;
+  dayOfMonth: number | null;
+  weekdayIndex: number; // 0 = Pazartesi ... 6 = Pazar
+  isWeekend: boolean; // Cumartesi (5) veya Pazar (6)
+  isOfficialHoliday: boolean; // Resmi tatil (sadece o günün kutucuğu gri)
+  isGrayCell: boolean; // isWeekend || isOfficialHoliday
+  assignment: DailyAssignment | null;
+}
+
+export interface PdfCalendarWeek {
+  weekIndex: number;
+  cells: PdfCalendarCell[]; // always length 7 (Pzt..Paz)
 }
 
 export interface PdfLayoutSpecification {
@@ -30,11 +46,17 @@ export interface PdfLayoutSpecification {
   marginBottomPt: number;
   headerBannerHeightMM: number;
   tableHeaderHeightMM: number;
-  rowHeightMM: number;
+  dayNumberRowHeightMM: number;
+  dutyRowHeightMM: number;
   headerBannerHeightPt: number;
   tableHeaderHeightPt: number;
+  dayNumberRowHeightPt: number;
+  dutyRowHeightPt: number;
+  rowHeightMM: number;
   rowHeightPt: number;
-  colWidthsPt: [number, number, number, number];
+  colWidthMM: number;
+  colWidthsPt: number[];
+  weekCount: number;
   bottomY: number;
   fitsSinglePage: boolean;
   daysCount: number;
@@ -44,6 +66,16 @@ export interface PersonBadgeStyle {
   bgHex: string;
   textHex: '#FFFFFF' | '#000000';
 }
+
+export const CALENDAR_WEEKDAYS_TR = [
+  'PAZARTESİ',
+  'SALI',
+  'ÇARŞAMBA',
+  'PERŞEMBE',
+  'CUMA',
+  'CUMARTESİ',
+  'PAZAR',
+] as const;
 
 const PT_TO_MM = 25.4 / 72; // 1pt = 0.35277778 mm
 const MM_TO_PT = 72 / 25.4; // 1mm = 2.83464567 pt
@@ -62,54 +94,46 @@ function canonicalizePersonKey(rawName: string): string {
     .replace(/\s+/g, ' ');
 }
 
-/**
- * Vivid ("Cırtlak"), high-contrast, maximally distinguishable personnel badge color mapping:
- * Preserves explicit user color assignments:
- * - Mustafa Akın: #000000 (Siyah) -> Beyaz (#FFFFFF)
- * - Burak Samed Çakır: #FF0090 (Cırtlak Neon Pembe) -> Beyaz (#FFFFFF)
- * - Emin Emel: #FFF000 (Cırtlak Sarı) -> Siyah (#000000)
- * And assigns a unique, ultra-vivid hue to every other station personnel member.
- */
 const EXACT_PERSON_BADGE_MAP: Record<string, PersonBadgeStyle> = {
-  'MUSTAFA AKIN': { bgHex: '#000000', textHex: '#FFFFFF' }, // Tam Siyah
-  'BURAK SAMED CAKIR': { bgHex: '#FF0090', textHex: '#FFFFFF' }, // Cırtlak Neon Pembe
-  'BURAK SAMET CAKIR': { bgHex: '#FF0090', textHex: '#FFFFFF' }, // Cırtlak Neon Pembe
-  'EMIN EMEL': { bgHex: '#FFF000', textHex: '#000000' }, // Cırtlak Fosforlu Sarı
-  'MUHAMMED KAYA': { bgHex: '#0055FF', textHex: '#FFFFFF' }, // Cırtlak Elektrik Mavisi
-  'AYSEN TUNA': { bgHex: '#9D00FF', textHex: '#FFFFFF' }, // Cırtlak Elektrik Moru
-  'CANSU TOSUN': { bgHex: '#00E640', textHex: '#000000' }, // Cırtlak Fosforlu Yeşil
-  'BUSRA NUR KULAZ': { bgHex: '#00E5FF', textHex: '#000000' }, // Cırtlak Neon Turkuaz / Camgöbeği
-  'ABDULLAH ISCEN': { bgHex: '#FF5E00', textHex: '#FFFFFF' }, // Cırtlak Neon Turuncu
-  'HUSEYIN ONDUC': { bgHex: '#FF0000', textHex: '#FFFFFF' }, // Cırtlak Bayrak Kırmızısı
-  'MEHMET CELIK': { bgHex: '#80FF00', textHex: '#000000' }, // Cırtlak Fosforlu Fıstık Yeşili (Lime)
-  'UBEYDULLAH ATICI': { bgHex: '#2A00B8', textHex: '#FFFFFF' }, // Canlı Koyu İndigo / Ultramarin
-  'AYNUR UYGUR': { bgHex: '#FFA800', textHex: '#000000' }, // Cırtlak Altın Kehribar
-  'ZEYNEP DEMIR': { bgHex: '#D500F9', textHex: '#FFFFFF' }, // Cırtlak Fuşya Mor
-  'BURAK YILMAZ': { bgHex: '#FF0090', textHex: '#FFFFFF' }, // Cırtlak Neon Pembe
-  'ELIF CELIK': { bgHex: '#00E640', textHex: '#000000' }, // Cırtlak Fosforlu Yeşil
-  'EMRE SAHIN': { bgHex: '#FFF000', textHex: '#000000' }, // Cırtlak Fosforlu Sarı
-  'SELIN ARSLAN': { bgHex: '#00E5FF', textHex: '#000000' }, // Cırtlak Neon Turkuaz
-  'AHMET KOC': { bgHex: '#FF0000', textHex: '#FFFFFF' }, // Cırtlak Kırmızı
-  'SERKAN AYDIN': { bgHex: '#FF5E00', textHex: '#FFFFFF' }, // Cırtlak Neon Turuncu
-  'GOKHAN OZKAN': { bgHex: '#80FF00', textHex: '#000000' }, // Cırtlak Lime Yeşili
-  'HAKAN POLAT': { bgHex: '#2A00B8', textHex: '#FFFFFF' }, // Canlı Ultramarin
+  'MUSTAFA AKIN': { bgHex: '#000000', textHex: '#FFFFFF' },
+  'BURAK SAMED CAKIR': { bgHex: '#FF0090', textHex: '#FFFFFF' },
+  'BURAK SAMET CAKIR': { bgHex: '#FF0090', textHex: '#FFFFFF' },
+  'EMIN EMEL': { bgHex: '#FFF000', textHex: '#000000' },
+  'MUHAMMED KAYA': { bgHex: '#0055FF', textHex: '#FFFFFF' },
+  'AYSEN TUNA': { bgHex: '#9D00FF', textHex: '#FFFFFF' },
+  'CANSU TOSUN': { bgHex: '#00E640', textHex: '#000000' },
+  'BUSRA NUR KULAZ': { bgHex: '#00E5FF', textHex: '#000000' },
+  'ABDULLAH ISCEN': { bgHex: '#FF5E00', textHex: '#FFFFFF' },
+  'HUSEYIN ONDUC': { bgHex: '#FF0000', textHex: '#FFFFFF' },
+  'MEHMET CELIK': { bgHex: '#80FF00', textHex: '#000000' },
+  'UBEYDULLAH ATICI': { bgHex: '#2A00B8', textHex: '#FFFFFF' },
+  'AYNUR UYGUR': { bgHex: '#FFA800', textHex: '#000000' },
+  'ZEYNEP DEMIR': { bgHex: '#D500F9', textHex: '#FFFFFF' },
+  'BURAK YILMAZ': { bgHex: '#FF0090', textHex: '#FFFFFF' },
+  'ELIF CELIK': { bgHex: '#00E640', textHex: '#000000' },
+  'EMRE SAHIN': { bgHex: '#FFF000', textHex: '#000000' },
+  'SELIN ARSLAN': { bgHex: '#00E5FF', textHex: '#000000' },
+  'AHMET KOC': { bgHex: '#FF0000', textHex: '#FFFFFF' },
+  'SERKAN AYDIN': { bgHex: '#FF5E00', textHex: '#FFFFFF' },
+  'GOKHAN OZKAN': { bgHex: '#80FF00', textHex: '#000000' },
+  'HAKAN POLAT': { bgHex: '#2A00B8', textHex: '#FFFFFF' },
 };
 
 const FALLBACK_BADGE_PALETTE: PersonBadgeStyle[] = [
-  { bgHex: '#0055FF', textHex: '#FFFFFF' }, // Cırtlak Elektrik Mavisi
-  { bgHex: '#FF0000', textHex: '#FFFFFF' }, // Cırtlak Kırmızı
-  { bgHex: '#00E640', textHex: '#000000' }, // Cırtlak Fosforlu Yeşil
-  { bgHex: '#FF0090', textHex: '#FFFFFF' }, // Cırtlak Neon Pembe
-  { bgHex: '#FFF000', textHex: '#000000' }, // Cırtlak Fosforlu Sarı
-  { bgHex: '#9D00FF', textHex: '#FFFFFF' }, // Cırtlak Elektrik Moru
-  { bgHex: '#00E5FF', textHex: '#000000' }, // Cırtlak Neon Turkuaz
-  { bgHex: '#FF5E00', textHex: '#FFFFFF' }, // Cırtlak Neon Turuncu
-  { bgHex: '#80FF00', textHex: '#000000' }, // Cırtlak Lime Yeşili
-  { bgHex: '#D500F9', textHex: '#FFFFFF' }, // Cırtlak Fuşya
-  { bgHex: '#FFA800', textHex: '#000000' }, // Cırtlak Altın Sarısı
-  { bgHex: '#2A00B8', textHex: '#FFFFFF' }, // Canlı Ultramarin
-  { bgHex: '#00BFA5', textHex: '#000000' }, // Parlak Zümrüt Turkuaz
-  { bgHex: '#AA00FF', textHex: '#FFFFFF' }, // Parlak Mor
+  { bgHex: '#0055FF', textHex: '#FFFFFF' },
+  { bgHex: '#FF0000', textHex: '#FFFFFF' },
+  { bgHex: '#00E640', textHex: '#000000' },
+  { bgHex: '#FF0090', textHex: '#FFFFFF' },
+  { bgHex: '#FFF000', textHex: '#000000' },
+  { bgHex: '#9D00FF', textHex: '#FFFFFF' },
+  { bgHex: '#00E5FF', textHex: '#000000' },
+  { bgHex: '#FF5E00', textHex: '#FFFFFF' },
+  { bgHex: '#80FF00', textHex: '#000000' },
+  { bgHex: '#D500F9', textHex: '#FFFFFF' },
+  { bgHex: '#FFA800', textHex: '#000000' },
+  { bgHex: '#2A00B8', textHex: '#FFFFFF' },
+  { bgHex: '#00BFA5', textHex: '#000000' },
+  { bgHex: '#AA00FF', textHex: '#FFFFFF' },
 ];
 
 export function getPersonBadgeStyle(
@@ -120,7 +144,6 @@ export function getPersonBadgeStyle(
   if (EXACT_PERSON_BADGE_MAP[key]) {
     return EXACT_PERSON_BADGE_MAP[key];
   }
-  // Use index fallback first so different personnel in the list get distinct vivid colors
   if (personIndexFallback >= 0) {
     return FALLBACK_BADGE_PALETTE[personIndexFallback % FALLBACK_BADGE_PALETTE.length];
   }
@@ -131,10 +154,6 @@ export function getPersonBadgeStyle(
   return FALLBACK_BADGE_PALETTE[hash % FALLBACK_BADGE_PALETTE.length];
 }
 
-/**
- * Formats personnel name in clean Turkish Title Case (e.g., "Muhammed Kaya", "Burak Samed Çakır")
- * without any shift hours or time annotations.
- */
 export function formatPersonBadgeName(rawName: string): string {
   return rawName
     .trim()
@@ -148,87 +167,183 @@ export function formatPersonBadgeName(rawName: string): string {
     .join(' ');
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const num = parseInt(clean, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+/**
+ * Formats a personnel name in Turkish UPPERCASE for calendar PDF output.
+ */
+export function formatCalendarPersonNameUpper(rawName: string): string {
+  return rawName.trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
 }
 
-function drawRoundedRectCanvas(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-  ctx.lineTo(x + radius, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
+function getShiftStartSortOrder(startTime: AssignmentSegment['startTime']): number {
+  if (startTime === '09:00') return 0;
+  if (startTime === '17:00') return 1;
+  if (startTime === '21:00') return 2;
+  return 99;
 }
 
 /**
- * Computes exact A4 Single-Page geometry (Portrait default) with maximized row & box sizes:
- * - Tight 10pt margins so all 28-31 days use the full A4 vertical & horizontal space
- * - Row height up to ~24.5pt (filling the full A4 height cleanly on 1 page)
- * - Wider E.S., YSP, SRC columns for larger, bolder personnel boxes
+ * Formats one role's segments (E.S., YSP, or SRC) into uppercase stacked lines:
+ * - Single 24h person: ["MUHAMMED KAYA"]
+ * - 12+12 split: ["MUHAMMED KAYA", "/MEHMET ÇELİK"] (no hour numbers, no space after '/')
+ * - Non-12+12 split (e.g. 8+16, 16+8, 8+8+8): ["MUHAMMED KAYA(8)", "/MEHMET ÇELİK(16)"]
+ *   (no space before '(' and no space after '/')
+ * Always sorted chronologically so the morning worker is first and evening/night worker follows.
+ */
+export function formatRoleDutyLines(
+  segs: AssignmentSegment[],
+  resolveRawName: (personId: string) => string
+): string[] {
+  if (!segs || segs.length === 0) return [];
+
+  const sorted = [...segs].sort(
+    (a, b) => getShiftStartSortOrder(a.startTime) - getShiftStartSortOrder(b.startTime)
+  );
+
+  if (sorted.length === 1) {
+    return [formatCalendarPersonNameUpper(resolveRawName(sorted[0].personId))];
+  }
+
+  const isExact12_12 =
+    sorted.length === 2 && sorted[0].hours === 12 && sorted[1].hours === 12;
+
+  return sorted.map((seg, idx) => {
+    const upperName = formatCalendarPersonNameUpper(resolveRawName(seg.personId));
+    const prefix = idx === 0 ? '' : '/';
+    const hourSuffix = isExact12_12 ? '' : `(${seg.hours})`;
+    return `${prefix}${upperName}${hourSuffix}`;
+  });
+}
+
+/**
+ * Builds the 7-column (Pazartesi..Pazar) calendar grid for the selected year/month.
+ */
+export function buildCalendarPdfWeeks(
+  year: number,
+  month: number,
+  assignments: DailyAssignment[]
+): PdfCalendarWeek[] {
+  const daysInMonth = getDaysInMonth(year, month);
+  const assignmentByDate = new Map<string, DailyAssignment>();
+  for (const a of assignments) {
+    assignmentByDate.set(a.date, a);
+  }
+
+  // Convert JS getDay() (0=Sun..6=Sat) to Monday-first index (0=Mon..6=Sun)
+  const firstDowJs = new Date(year, month - 1, 1, 12, 0, 0).getDay();
+  const startOffset = (firstDowJs + 6) % 7;
+  const totalSlots = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+  const weekCount = totalSlots / 7;
+
+  const weeks: PdfCalendarWeek[] = [];
+  for (let w = 0; w < weekCount; w++) {
+    const cells: PdfCalendarCell[] = [];
+    for (let dow = 0; dow < 7; dow++) {
+      const slotIndex = w * 7 + dow;
+      const dayNum = slotIndex - startOffset + 1;
+      const isWeekend = dow === 5 || dow === 6; // Cumartesi veya Pazar
+
+      if (dayNum >= 1 && dayNum <= daysInMonth) {
+        const dateStr = makeDateStr(year, month, dayNum);
+        const isOfficialHoliday = isTurkishOfficialHoliday(dateStr);
+        cells.push({
+          dateStr,
+          dayOfMonth: dayNum,
+          weekdayIndex: dow,
+          isWeekend,
+          isOfficialHoliday,
+          isGrayCell: isWeekend || isOfficialHoliday,
+          assignment: assignmentByDate.get(dateStr) || null,
+        });
+      } else {
+        cells.push({
+          dateStr: null,
+          dayOfMonth: null,
+          weekdayIndex: dow,
+          isWeekend,
+          isOfficialHoliday: false,
+          isGrayCell: isWeekend,
+          assignment: null,
+        });
+      }
+    }
+    weeks.push({ weekIndex: w, cells });
+  }
+
+  return weeks;
+}
+
+/**
+ * Returns the requested monthly export title in Turkish UPPERCASE, e.g. "EKİM NÖBET LİSTESİ".
+ */
+export function getCalendarPdfTitle(year: number, month: number): string {
+  const monthNameTR = TURKISH_MONTHS[month - 1] || '';
+  const monthUpper = monthNameTR.toLocaleUpperCase('tr-TR');
+  return `${monthUpper} NÖBET LİSTESİ`.trim() || `${year} NÖBET LİSTESİ`;
+}
+
+/**
+ * Returns the requested export filename based on month name, e.g. "Ekim Nöbet.pdf".
+ */
+export function getPdfExportFilename(month: number): string {
+  const monthNameTR = TURKISH_MONTHS[month - 1] || 'Ay';
+  return `${monthNameTR} Nöbet.pdf`;
+}
+
+/**
+ * Computes full-page A4 Landscape (default) calendar geometry so the table fills the entire A4 sheet
+ * cleanly without looking small across 4-, 5-, or 6-week months.
  */
 export function getPdfLayoutSpecification(
   assignments: DailyAssignment[],
-  _data: StationWorkspaceData,
-  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'portrait' }
+  data: StationWorkspaceData,
+  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'landscape' }
 ): PdfLayoutSpecification {
-  const orientation = options.orientation || 'portrait';
-  const pageWidthMM = orientation === 'landscape' ? 297 : 210;
-  const pageHeightMM = orientation === 'landscape' ? 210 : 297;
+  const orientation = options.orientation || 'landscape';
+  const pageWidthMM = orientation === 'portrait' ? 210 : 297;
+  const pageHeightMM = orientation === 'portrait' ? 297 : 210;
   const pageWidthPt = pageWidthMM * MM_TO_PT;
   const pageHeightPt = pageHeightMM * MM_TO_PT;
 
-  // Compact 10pt outer margins to maximize table & badge size on A4
-  const marginXPt = 10;
-  const marginTopPt = 10;
-  const marginBottomPt = 10;
+  const { year, month } = data.settings;
+  const weeks = buildCalendarPdfWeeks(year, month, assignments);
+  const weekCount = Math.max(1, weeks.length);
 
-  const headerBannerHeightPt = orientation === 'portrait' ? 22 : 18;
-  const tableHeaderHeightPt = orientation === 'portrait' ? 22 : 17;
+  // Tight balanced margins so the calendar table spans almost the entire A4 page
+  const marginXMM = 6;
+  const marginTopMM = 5.5;
+  const marginBottomMM = 5.5;
 
-  const daysCount = Math.max(1, assignments.length);
-  const availableRowsHeightPt =
-    pageHeightPt -
-    marginTopPt -
-    marginBottomPt -
-    headerBannerHeightPt -
-    tableHeaderHeightPt;
+  const headerBannerHeightMM = orientation === 'landscape' ? 11.5 : 13;
+  const tableHeaderHeightMM = orientation === 'landscape' ? 9 : 10;
 
-  // Maximize row height so all 30-31 days fill the A4 page (~24.2pt - 24.8pt per row in portrait)
-  const maxCompactRowPt = orientation === 'portrait' ? 24.8 : 17.5;
-  const rowHeightPt = Math.min(maxCompactRowPt, availableRowsHeightPt / daysCount);
+  const availableWeeksHeightMM =
+    pageHeightMM - marginTopMM - marginBottomMM - headerBannerHeightMM - tableHeaderHeightMM;
+  const weekBlockHeightMM = availableWeeksHeightMM / weekCount;
 
-  const contentWidthPt = pageWidthPt - marginXPt * 2;
-  // Column ratios: TARİH (82) | E.S. (142.6) | YSP (142.6) | SRC (142.6) -> wider role columns for bigger boxes
-  const col0Pt = Math.round(contentWidthPt * (82 / 510));
-  const col1Pt = Math.round(contentWidthPt * (142.6 / 510));
-  const col2Pt = Math.round(contentWidthPt * (142.6 / 510));
-  const col3Pt = contentWidthPt - col0Pt - col1Pt - col2Pt;
+  // Compact crisp day number bar + spacious duty box underneath
+  const dayNumberRowHeightMM =
+    weekCount >= 6
+      ? orientation === 'landscape'
+        ? 5.8
+        : 7.5
+      : weekCount === 5
+      ? orientation === 'landscape'
+        ? 6.6
+        : 8.5
+      : orientation === 'landscape'
+      ? 7.5
+      : 9.5;
+  const dutyRowHeightMM = Math.max(10, weekBlockHeightMM - dayNumberRowHeightMM);
 
-  const marginXMM = marginXPt * PT_TO_MM;
-  const marginTopMM = marginTopPt * PT_TO_MM;
-  const marginBottomMM = marginBottomPt * PT_TO_MM;
-  const headerBannerHeightMM = headerBannerHeightPt * PT_TO_MM;
-  const tableHeaderHeightMM = tableHeaderHeightPt * PT_TO_MM;
-  const rowHeightMM = rowHeightPt * PT_TO_MM;
+  const contentWidthMM = pageWidthMM - marginXMM * 2;
+  const colWidthMM = contentWidthMM / 7;
+  const colWidthsPt = Array.from({ length: 7 }, () => colWidthMM * MM_TO_PT);
 
   const bottomY =
-    marginTopMM + headerBannerHeightMM + tableHeaderHeightMM + rowHeightMM * daysCount;
+    marginTopMM +
+    headerBannerHeightMM +
+    tableHeaderHeightMM +
+    (dayNumberRowHeightMM + dutyRowHeightMM) * weekCount;
 
   return {
     orientation,
@@ -239,19 +354,25 @@ export function getPdfLayoutSpecification(
     marginXMM,
     marginTopMM,
     marginBottomMM,
-    marginXPt,
-    marginTopPt,
-    marginBottomPt,
+    marginXPt: marginXMM * MM_TO_PT,
+    marginTopPt: marginTopMM * MM_TO_PT,
+    marginBottomPt: marginBottomMM * MM_TO_PT,
     headerBannerHeightMM,
     tableHeaderHeightMM,
-    rowHeightMM,
-    headerBannerHeightPt,
-    tableHeaderHeightPt,
-    rowHeightPt,
-    colWidthsPt: [col0Pt, col1Pt, col2Pt, col3Pt],
+    dayNumberRowHeightMM,
+    dutyRowHeightMM,
+    headerBannerHeightPt: headerBannerHeightMM * MM_TO_PT,
+    tableHeaderHeightPt: tableHeaderHeightMM * MM_TO_PT,
+    dayNumberRowHeightPt: dayNumberRowHeightMM * MM_TO_PT,
+    dutyRowHeightPt: dutyRowHeightMM * MM_TO_PT,
+    rowHeightMM: weekBlockHeightMM,
+    rowHeightPt: weekBlockHeightMM * MM_TO_PT,
+    colWidthMM,
+    colWidthsPt,
+    weekCount,
     bottomY,
     fitsSinglePage: bottomY <= pageHeightMM - marginBottomMM + 0.05,
-    daysCount,
+    daysCount: Math.max(1, assignments.length),
   };
 }
 
@@ -274,48 +395,56 @@ function toAsciiFallbackIfNeeded(text: string, hasUnicodeFont: boolean): string 
     .replace(/–/g, '-');
 }
 
+interface RoleBlockLines {
+  es: string[];
+  ysp: string[];
+  src: string[];
+}
+
+function collectCellRoleLines(
+  assignment: DailyAssignment | null,
+  resolveRawName: (personId: string) => string
+): RoleBlockLines {
+  if (!assignment) return { es: [], ysp: [], src: [] };
+  return {
+    es: formatRoleDutyLines(assignment.es, resolveRawName),
+    ysp: formatRoleDutyLines(assignment.ysp, resolveRawName),
+    src: formatRoleDutyLines(assignment.src, resolveRawName),
+  };
+}
+
 /**
- * Generates the single-page A4 PDF with large, full-cell vivid badges:
- * 1. A4 Portrait, 10pt margins, Title: "EKİM 2026 - ULUS NÖBET LİSTESİ (MERKEZ 42 NOLU ASHİ)" (Bold, 13pt, Centered).
- * 2. Large row height (~24.2pt) filling the A4 page.
- * 3. Badges fill 96% of cell width and ~88% of row height with 10.4pt bold centered text and vivid high-contrast colors.
+ * Generates a crisp, monochrome (black/white/gray) single-page A4 Landscape calendar PDF:
+ * - Full-page width & height table with tight balanced margins
+ * - Title: "{AY} NÖBET LİSTESİ" (all uppercase, bold, centered)
+ * - Weekday header: PAZARTESİ | SALI | ÇARŞAMBA | PERŞEMBE | CUMA | CUMARTESİ | PAZAR
+ * - Weekend columns (Cumartesi & Pazar) shaded gray top-to-bottom
+ * - Official holiday days shaded gray ONLY for that specific day's cells (number + duty box)
+ * - Day numbers under weekday headers, stacked centered uppercase names underneath:
+ *   E.S. -> YSP -> SRC (splits formatted without spaces after '/' or before '(')
  */
 export function generateSchedulePdfDocument(
   assignments: DailyAssignment[],
   data: StationWorkspaceData,
-  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'portrait' }
+  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'landscape' }
 ): jsPDF {
   const effectiveOptions: PdfExportOptions = {
     layoutMode: options.layoutMode || 'SINGLE_PAGE',
-    orientation: options.orientation || 'portrait',
+    orientation: options.orientation || 'landscape',
   };
 
   const spec = getPdfLayoutSpecification(assignments, data, effectiveOptions);
   const { year, month } = data.settings;
-  const monthYearUpper = formatMonthYearTR(year, month, true);
-  const monthNameTR = TURKISH_MONTHS[month - 1];
+  const weeks = buildCalendarPdfWeeks(year, month, assignments);
+  const titleText = getCalendarPdfTitle(year, month);
   const personMap = new Map<string, Person>(data.personnel.map((p) => [p.id, p]));
-  const personIndexMap = new Map<string, number>(
-    data.personnel.map((p, idx) => [p.id, idx])
-  );
-  const resolvePdfPerson = (personId: string, fallbackIdx: number) => {
-    if (isWorkerDriverId(personId)) {
-      const rawName = getWorkerDriverDisplayNameById(personId, data.settings);
-      return {
-        rawName,
-        displayName: formatPersonBadgeName(rawName),
-        style: { bgHex: '#334155', textHex: '#FFFFFF' as const },
-      };
-    }
-    const rawName = personMap.get(personId)?.name || personId;
-    return {
-      rawName,
-      displayName: formatPersonBadgeName(rawName),
-      style: getPersonBadgeStyle(rawName, personIndexMap.get(personId) ?? fallbackIdx),
-    };
-  };
 
-  const titleText = `${monthYearUpper} - BURSA 112 ASHİ NÖBET`;
+  const resolveRawName = (personId: string): string => {
+    if (isWorkerDriverId(personId)) {
+      return getWorkerDriverDisplayNameById(personId, data.settings);
+    }
+    return personMap.get(personId)?.name || personId;
+  };
 
   const pdf = new jsPDF({
     orientation: spec.orientation,
@@ -324,11 +453,18 @@ export function generateSchedulePdfDocument(
     compress: true,
   });
 
+  const GRAY_HEADER_BG = '#D1D5DB'; // Weekend weekday header gray
+  const GRAY_CELL_BG = '#E2E4E8'; // Weekend column & official holiday cell gray
+  const WHITE_BG = '#FFFFFF';
+  const BORDER_DARK = '#111827';
+  const BORDER_MID = '#374151';
+  const TEXT_BLACK = '#000000';
+
   const hasBrowserCanvas =
     typeof document !== 'undefined' && typeof document.createElement === 'function';
 
   if (hasBrowserCanvas) {
-    // High-DPI Canvas in exact typographic points (4 px per pt -> 2381 x 3368 px for A4 Portrait)
+    // High-DPI canvas (4 px per pt -> ~3368 x 2381 px for A4 Landscape)
     const SCALE = 4;
     const canvasW = Math.round(spec.pageWidthPt * SCALE);
     const canvasH = Math.round(spec.pageHeightPt * SCALE);
@@ -338,197 +474,191 @@ export function generateSchedulePdfDocument(
     canvas.height = canvasH;
     const ctx = canvas.getContext('2d')!;
 
-    // 1. Pure White Page Background
-    ctx.fillStyle = '#FFFFFF';
+    // 1. Pure white page background
+    ctx.fillStyle = WHITE_BG;
     ctx.fillRect(0, 0, canvasW, canvasH);
 
     const marginX = spec.marginXPt * SCALE;
     const marginTop = spec.marginTopPt * SCALE;
-    const contentW = (spec.pageWidthPt - spec.marginXPt * 2) * SCALE;
+    const contentW = canvasW - marginX * 2;
+    const colW = contentW / 7;
 
-    // 2. Centered Header Title (Extra Bold, 13pt, Dark Slate #0F172A, Centered)
-    ctx.fillStyle = '#0F172A';
-    ctx.textBaseline = 'middle';
+    // 2. Centered Uppercase Title: "EKİM NÖBET LİSTESİ"
+    ctx.fillStyle = TEXT_BLACK;
     ctx.textAlign = 'center';
-    ctx.font = `800 ${13 * SCALE}px "Plus Jakarta Sans", Arial, sans-serif`;
+    ctx.textBaseline = 'middle';
+    const titleFontPx = (spec.orientation === 'landscape' ? 18 : 17) * SCALE;
+    ctx.font = `800 ${titleFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
     ctx.fillText(
       titleText,
       canvasW / 2,
-      marginTop + (spec.headerBannerHeightPt * 0.45) * SCALE
+      marginTop + (spec.headerBannerHeightPt * 0.48) * SCALE
     );
 
     const tableTop = (spec.marginTopPt + spec.headerBannerHeightPt) * SCALE;
     const headerH = spec.tableHeaderHeightPt * SCALE;
-    const rowH = spec.rowHeightPt * SCALE;
+    const dayNumH = spec.dayNumberRowHeightPt * SCALE;
+    const dutyH = spec.dutyRowHeightPt * SCALE;
 
-    const colWidths = spec.colWidthsPt.map((w) => w * SCALE);
-    const colX = [
-      marginX,
-      marginX + colWidths[0],
-      marginX + colWidths[0] + colWidths[1],
-      marginX + colWidths[0] + colWidths[1] + colWidths[2],
-    ];
-
-    // 3. Table Header Row: TARİH | E.S. | YSP | SRC
-    ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(marginX, tableTop, contentW, headerH);
-
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 1.1 * SCALE;
-    ctx.strokeRect(marginX, tableTop, contentW, headerH);
-
-    const headers = ['TARİH', 'E.S.', 'YSP', 'SRC'];
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `800 ${10.5 * SCALE}px "Plus Jakarta Sans", Arial, sans-serif`;
-    ctx.textBaseline = 'middle';
+    // 3. Weekday Header Row (PAZARTESİ .. PAZAR)
+    const weekdayFontPx =
+      (spec.orientation === 'landscape' ? 10.5 : 8.5) * SCALE;
+    ctx.font = `800 ${weekdayFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
 
-    for (let c = 0; c < 4; c++) {
-      if (c > 0) {
-        ctx.beginPath();
-        ctx.moveTo(colX[c], tableTop);
-        ctx.lineTo(colX[c], tableTop + headerH);
-        ctx.stroke();
-      }
-      ctx.fillText(headers[c], colX[c] + colWidths[c] / 2, tableTop + headerH / 2);
+    for (let c = 0; c < 7; c++) {
+      const x = marginX + c * colW;
+      const isWeekendCol = c === 5 || c === 6;
+
+      ctx.fillStyle = isWeekendCol ? GRAY_HEADER_BG : '#F3F4F6';
+      ctx.fillRect(x, tableTop, colW, headerH);
+
+      ctx.strokeStyle = BORDER_DARK;
+      ctx.lineWidth = 1.0 * SCALE;
+      ctx.strokeRect(x, tableTop, colW, headerH);
+
+      ctx.fillStyle = TEXT_BLACK;
+      ctx.fillText(
+        CALENDAR_WEEKDAYS_TR[c],
+        x + colW / 2,
+        tableTop + headerH / 2 + 0.5 * SCALE,
+        colW - 4 * SCALE
+      );
     }
 
-    // 4. Daily Rows with Large, Full-Cell Vivid Badges
+    // 4. Weekly Rows: Day Number Row + Duty Box Row
     let currentY = tableTop + headerH;
-    const badgeFontPt = 10.4; // Larger, bolder text inside the bigger box
-    const badgePadHPt = 6;
-    const badgeRadiusPt = 5.2;
-    const badgeHeightPx = Math.max(
-      16 * SCALE,
-      rowH - 2.4 * SCALE // Fills ~90% of row height!
-    );
-    const dateFontPx = 9.4 * SCALE;
 
-    for (let rIdx = 0; rIdx < assignments.length; rIdx++) {
-      const row = assignments[rIdx];
-      const dayShort = getDayOfWeekTR(row.date, false);
-      const isWeekend = dayShort === 'Cmt' || dayShort === 'Paz';
-
-      // Subtle row background for weekend legibility
-      ctx.fillStyle = isWeekend ? '#F1F5F9' : '#FFFFFF';
-      ctx.fillRect(marginX, currentY, contentW, rowH);
-
-      // Cell grid lines
-      ctx.lineWidth = 0.75 * SCALE;
-      ctx.strokeStyle = '#94A3B8';
-      ctx.strokeRect(marginX, currentY, contentW, rowH);
-
-      for (let c = 1; c < 4; c++) {
-        ctx.beginPath();
-        ctx.moveTo(colX[c], currentY);
-        ctx.lineTo(colX[c], currentY + rowH);
-        ctx.stroke();
-      }
-
-      // Column 0: TARİH ("1 Ekim Per")
-      const dateText = `${row.dayOfMonth} ${monthNameTR} ${dayShort}`;
-      ctx.fillStyle = '#0F172A';
+    for (const week of weeks) {
+      // 4a. Day Number Row
+      const dayNumFontPx =
+        (weeks.length >= 6 ? 10.5 : weeks.length === 5 ? 11.5 : 12.5) * SCALE;
+      ctx.font = `800 ${dayNumFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `800 ${dateFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-      ctx.fillText(
-        dateText,
-        colX[0] + colWidths[0] / 2,
-        currentY + rowH / 2,
-        colWidths[0] - 4 * SCALE
-      );
 
-      // Columns 1, 2, 3: E.S. | YSP | SRC with Large Vivid Rounded Rectangle Badges
-      const roleCells: AssignmentSegment[][] = [row.es, row.ysp, row.src];
-      for (let c = 0; c < 3; c++) {
-        const segs = roleCells[c];
-        const cellX = colX[c + 1];
-        const cellW = colWidths[c + 1];
+      for (let c = 0; c < 7; c++) {
+        const cell = week.cells[c];
+        const x = marginX + c * colW;
 
-        if (segs.length === 1) {
-          const seg = segs[0];
-          const { displayName, style } = resolvePdfPerson(seg.personId, 0);
+        ctx.fillStyle = cell.isGrayCell ? GRAY_CELL_BG : WHITE_BG;
+        ctx.fillRect(x, currentY, colW, dayNumH);
 
-          ctx.font = `800 ${badgeFontPt * SCALE}px "Plus Jakarta Sans", Arial, sans-serif`;
-          // Large box filling 96% of cell width
-          const badgeW = cellW * 0.96;
-          const badgeX = cellX + (cellW - badgeW) / 2;
-          const badgeY = currentY + (rowH - badgeHeightPx) / 2;
+        ctx.strokeStyle = BORDER_MID;
+        ctx.lineWidth = 0.8 * SCALE;
+        ctx.strokeRect(x, currentY, colW, dayNumH);
 
-          ctx.fillStyle = style.bgHex;
-          drawRoundedRectCanvas(
-            ctx,
-            badgeX,
-            badgeY,
-            badgeW,
-            badgeHeightPx,
-            badgeRadiusPt * SCALE
-          );
-          ctx.fill();
-
-          // Subtle crisp border around each vivid badge so bright colors pop sharply against white
-          ctx.lineWidth = 0.6 * SCALE;
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-          ctx.stroke();
-
-          ctx.fillStyle = style.textHex;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
+        if (cell.dayOfMonth !== null) {
+          ctx.fillStyle = TEXT_BLACK;
           ctx.fillText(
-            displayName,
-            cellX + cellW / 2,
-            currentY + rowH / 2,
-            badgeW - badgePadHPt * 1.2 * SCALE
+            String(cell.dayOfMonth),
+            x + colW / 2,
+            currentY + dayNumH / 2 + 0.3 * SCALE
           );
-        } else if (segs.length >= 2) {
-          // Split shift (12+12 or 8+16): large side-by-side rounded badges without time labels
-          const slotW = cellW / segs.length;
-          const splitFontPt = 8.9;
-          ctx.font = `800 ${splitFontPt * SCALE}px "Plus Jakarta Sans", Arial, sans-serif`;
+        }
+      }
+      currentY += dayNumH;
 
-          for (let sIdx = 0; sIdx < segs.length; sIdx++) {
-            const seg = segs[sIdx];
-            const { displayName, style } = resolvePdfPerson(seg.personId, sIdx);
+      // 4b. Duty Box Row (centered stacked uppercase names: E.S. / YSP / SRC)
+      for (let c = 0; c < 7; c++) {
+        const cell = week.cells[c];
+        const x = marginX + c * colW;
 
-            const subX = cellX + sIdx * slotW;
-            const badgeW = slotW * 0.96;
-            const badgeX = subX + (slotW - badgeW) / 2;
-            const badgeY = currentY + (rowH - badgeHeightPx) / 2;
+        ctx.fillStyle = cell.isGrayCell ? GRAY_CELL_BG : WHITE_BG;
+        ctx.fillRect(x, currentY, colW, dutyH);
 
-            ctx.fillStyle = style.bgHex;
-            drawRoundedRectCanvas(
-              ctx,
-              badgeX,
-              badgeY,
-              badgeW,
-              badgeHeightPx,
-              4.5 * SCALE
-            );
-            ctx.fill();
+        ctx.strokeStyle = BORDER_MID;
+        ctx.lineWidth = 0.8 * SCALE;
+        ctx.strokeRect(x, currentY, colW, dutyH);
 
-            ctx.lineWidth = 0.6 * SCALE;
-            ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-            ctx.stroke();
+        if (cell.assignment) {
+          const blocks = collectCellRoleLines(cell.assignment, resolveRawName);
+          const groups = [blocks.es, blocks.ysp, blocks.src].filter((g) => g.length > 0);
+          const allLines = groups.flat();
+          const lineCount = allLines.length;
 
-            ctx.fillStyle = style.textHex;
+          if (lineCount > 0) {
+            const padX = 2.6 * SCALE;
+            const padY = 2.2 * SCALE;
+            const maxTextW = colW - padX * 2;
+            const usableH = dutyH - padY * 2;
+
+            // Choose bold, large font size that fits cleanly inside the box height
+            const roleGapCount = Math.max(0, groups.length - 1);
+            let fontPt: number;
+            if (lineCount <= 3) {
+              fontPt = weeks.length >= 6 ? 8.8 : weeks.length === 5 ? 9.8 : 11.2;
+            } else if (lineCount === 4) {
+              fontPt = weeks.length >= 6 ? 8.0 : weeks.length === 5 ? 9.0 : 10.2;
+            } else if (lineCount === 5) {
+              fontPt = weeks.length >= 6 ? 7.3 : weeks.length === 5 ? 8.2 : 9.4;
+            } else {
+              fontPt = weeks.length >= 6 ? 6.7 : weeks.length === 5 ? 7.6 : 8.6;
+            }
+            if (spec.orientation === 'portrait') {
+              fontPt *= 0.82;
+            }
+
+            // Also ensure vertical height comfortably fits lineCount + subtle gaps between roles
+            const roleGapRatio = lineCount <= 3 ? 0.55 : lineCount === 4 ? 0.38 : 0.25;
+            const lineHeightRatio = 1.18;
+            const maxFontPxByHeight =
+              usableH / (lineCount * lineHeightRatio + roleGapCount * roleGapRatio);
+            let fontPx = Math.min(fontPt * SCALE, maxFontPxByHeight);
+
+            // Shrink uniformly inside this cell only if the longest line exceeds cell width
+            ctx.font = `700 ${fontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+            let maxMeasuredW = 0;
+            for (const line of allLines) {
+              const w = ctx.measureText(line).width;
+              if (w > maxMeasuredW) maxMeasuredW = w;
+            }
+            if (maxMeasuredW > maxTextW && maxMeasuredW > 0) {
+              fontPx = fontPx * (maxTextW / maxMeasuredW);
+            }
+
+            // Recompute final metrics
+            ctx.font = `700 ${fontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+            const lineH = fontPx * lineHeightRatio;
+            const roleGap = fontPx * roleGapRatio;
+            const totalBlockH =
+              lineCount * lineH + roleGapCount * roleGap;
+
+            let yCursor = currentY + (dutyH - totalBlockH) / 2 + lineH / 2;
+
+            ctx.fillStyle = TEXT_BLACK;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(
-              displayName,
-              subX + slotW / 2,
-              currentY + rowH / 2,
-              badgeW - 4 * SCALE
-            );
+
+            for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+              const group = groups[gIdx];
+              for (const line of group) {
+                ctx.fillText(line, x + colW / 2, yCursor, maxTextW);
+                yCursor += lineH;
+              }
+              if (gIdx < groups.length - 1) {
+                yCursor += roleGap;
+              }
+            }
           }
         }
       }
 
-      currentY += rowH;
+      // Slightly bolder horizontal separator line at the bottom of each week block
+      ctx.strokeStyle = BORDER_DARK;
+      ctx.lineWidth = 1.15 * SCALE;
+      ctx.beginPath();
+      ctx.moveTo(marginX, currentY + dutyH);
+      ctx.lineTo(marginX + contentW, currentY + dutyH);
+      ctx.stroke();
+
+      currentY += dutyH;
     }
 
-    // Outer table frame
-    ctx.lineWidth = 1.25 * SCALE;
-    ctx.strokeStyle = '#475569';
+    // 5. Crisp outer table frame
+    ctx.strokeStyle = BORDER_DARK;
+    ctx.lineWidth = 1.5 * SCALE;
     ctx.strokeRect(marginX, tableTop, contentW, currentY - tableTop);
 
     const imgData = canvas.toDataURL('image/png');
@@ -545,142 +675,114 @@ export function generateSchedulePdfDocument(
     return pdf;
   }
 
-  // Headless Node vector fallback (uses jsPDF roundedRect & exact vivid colors)
+  // Headless Node vector fallback (same monochrome A4 landscape calendar geometry)
   const marginX = spec.marginXMM;
   const marginTop = spec.marginTopMM;
   const contentW = spec.pageWidthMM - marginX * 2;
+  const colW = contentW / 7;
   const tableTop = marginTop + spec.headerBannerHeightMM;
   const headerH = spec.tableHeaderHeightMM;
-  const rowH = spec.rowHeightMM;
+  const dayNumH = spec.dayNumberRowHeightMM;
+  const dutyH = spec.dutyRowHeightMM;
 
-  pdf.setTextColor(15, 23, 42);
+  pdf.setTextColor(0, 0, 0);
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(13);
+  pdf.setFontSize(spec.orientation === 'landscape' ? 18 : 17);
   pdf.text(
     toAsciiFallbackIfNeeded(titleText, false),
     spec.pageWidthMM / 2,
-    marginTop + spec.headerBannerHeightMM * 0.55,
+    marginTop + spec.headerBannerHeightMM * 0.56,
     { align: 'center' }
   );
 
-  const colWidths = spec.colWidthsPt.map((w) => w * PT_TO_MM);
-  const colX = [
-    marginX,
-    marginX + colWidths[0],
-    marginX + colWidths[0] + colWidths[1],
-    marginX + colWidths[0] + colWidths[1] + colWidths[2],
-  ];
+  // Weekday header row
+  pdf.setFontSize(spec.orientation === 'landscape' ? 10 : 8.5);
+  for (let c = 0; c < 7; c++) {
+    const x = marginX + c * colW;
+    const isWeekendCol = c === 5 || c === 6;
+    if (isWeekendCol) pdf.setFillColor(209, 213, 219);
+    else pdf.setFillColor(243, 244, 246);
+    pdf.setDrawColor(17, 24, 39);
+    pdf.setLineWidth(0.35);
+    pdf.rect(x, tableTop, colW, headerH, 'FD');
 
-  pdf.setFillColor(226, 232, 240);
-  pdf.setDrawColor(100, 116, 139);
-  pdf.setLineWidth(0.35);
-  pdf.rect(marginX, tableTop, contentW, headerH, 'FD');
-
-  const headers = ['TARIH', 'E.S.', 'YSP', 'SRC'];
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFontSize(10.5);
-  for (let c = 0; c < 4; c++) {
-    if (c > 0) {
-      pdf.line(colX[c], tableTop, colX[c], tableTop + headerH);
-    }
-    pdf.text(headers[c], colX[c] + colWidths[c] / 2, tableTop + headerH / 2 + 1.2, {
-      align: 'center',
-    });
+    pdf.setTextColor(0, 0, 0);
+    pdf.text(
+      toAsciiFallbackIfNeeded(CALENDAR_WEEKDAYS_TR[c], false),
+      x + colW / 2,
+      tableTop + headerH / 2 + 1.1,
+      { align: 'center' }
+    );
   }
 
   let currentY = tableTop + headerH;
-  const badgeHeightMM = Math.max(5.5, rowH - 0.85);
-  const badgeRadiusMM = 5.2 * PT_TO_MM;
+  for (const week of weeks) {
+    // Day number row
+    pdf.setFontSize(weeks.length >= 6 ? 10 : 11);
+    for (let c = 0; c < 7; c++) {
+      const cell = week.cells[c];
+      const x = marginX + c * colW;
+      if (cell.isGrayCell) pdf.setFillColor(226, 228, 232);
+      else pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(55, 65, 81);
+      pdf.setLineWidth(0.25);
+      pdf.rect(x, currentY, colW, dayNumH, 'FD');
 
-  for (let rIdx = 0; rIdx < assignments.length; rIdx++) {
-    const row = assignments[rIdx];
-    pdf.setDrawColor(148, 163, 184);
-    pdf.setLineWidth(0.25);
-    pdf.rect(marginX, currentY, contentW, rowH);
-    for (let c = 1; c < 4; c++) {
-      pdf.line(colX[c], currentY, colX[c], currentY + rowH);
-    }
-
-    const dayShort = getDayOfWeekTR(row.date, false);
-    const dateText = toAsciiFallbackIfNeeded(
-      `${row.dayOfMonth} ${monthNameTR} ${dayShort}`,
-      false
-    );
-    pdf.setTextColor(15, 23, 42);
-    pdf.setFontSize(9.4);
-    pdf.text(dateText, colX[0] + colWidths[0] / 2, currentY + rowH / 2 + 1.1, {
-      align: 'center',
-    });
-
-    const roleCells = [row.es, row.ysp, row.src];
-    for (let c = 0; c < 3; c++) {
-      const segs = roleCells[c];
-      const cellX = colX[c + 1];
-      const cellW = colWidths[c + 1];
-      if (segs.length === 1) {
-        const seg = segs[0];
-        const resolved = resolvePdfPerson(seg.personId, 0);
-        const displayName = toAsciiFallbackIfNeeded(resolved.displayName, false);
-        const style = resolved.style;
-        const [r, g, b] = hexToRgb(style.bgHex);
-        const [tr, tg, tb] = hexToRgb(style.textHex);
-
-        const badgeW = cellW * 0.96;
-        const badgeX = cellX + (cellW - badgeW) / 2;
-        const badgeY = currentY + (rowH - badgeHeightMM) / 2;
-
-        pdf.setFillColor(r, g, b);
-        pdf.roundedRect(
-          badgeX,
-          badgeY,
-          badgeW,
-          badgeHeightMM,
-          badgeRadiusMM,
-          badgeRadiusMM,
-          'F'
-        );
-
-        pdf.setTextColor(tr, tg, tb);
-        pdf.setFontSize(10.4);
-        pdf.text(displayName, cellX + cellW / 2, currentY + rowH / 2 + 1.2, {
+      if (cell.dayOfMonth !== null) {
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(String(cell.dayOfMonth), x + colW / 2, currentY + dayNumH / 2 + 1.1, {
           align: 'center',
         });
-      } else if (segs.length >= 2) {
-        const subW = cellW / segs.length;
-        for (let sIdx = 0; sIdx < segs.length; sIdx++) {
-          const seg = segs[sIdx];
-          const resolved = resolvePdfPerson(seg.personId, sIdx);
-          const displayName = toAsciiFallbackIfNeeded(resolved.displayName, false);
-          const style = resolved.style;
-          const [r, g, b] = hexToRgb(style.bgHex);
-          const [tr, tg, tb] = hexToRgb(style.textHex);
+      }
+    }
+    currentY += dayNumH;
 
-          const subX = cellX + sIdx * subW;
-          const badgeW = subW * 0.96;
-          const badgeX = subX + (subW - badgeW) / 2;
-          const badgeY = currentY + (rowH - badgeHeightMM) / 2;
+    // Duty box row
+    for (let c = 0; c < 7; c++) {
+      const cell = week.cells[c];
+      const x = marginX + c * colW;
+      if (cell.isGrayCell) pdf.setFillColor(226, 228, 232);
+      else pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(55, 65, 81);
+      pdf.setLineWidth(0.25);
+      pdf.rect(x, currentY, colW, dutyH, 'FD');
 
-          pdf.setFillColor(r, g, b);
-          pdf.roundedRect(
-            badgeX,
-            badgeY,
-            badgeW,
-            badgeHeightMM,
-            badgeRadiusMM,
-            badgeRadiusMM,
-            'F'
-          );
+      if (cell.assignment) {
+        const blocks = collectCellRoleLines(cell.assignment, resolveRawName);
+        const groups = [blocks.es, blocks.ysp, blocks.src].filter((g) => g.length > 0);
+        const allLines = groups.flat();
+        if (allLines.length > 0) {
+          const lineCount = allLines.length;
+          const fontSize = lineCount <= 3 ? 8.5 : lineCount === 4 ? 7.8 : 6.8;
+          const lineH = fontSize * PT_TO_MM * 1.22;
+          const roleGap = fontSize * PT_TO_MM * (lineCount <= 3 ? 0.5 : 0.3);
+          const roleGapCount = Math.max(0, groups.length - 1);
+          const totalH = lineCount * lineH + roleGapCount * roleGap;
+          let yCursor = currentY + (dutyH - totalH) / 2 + fontSize * PT_TO_MM * 0.72;
 
-          pdf.setTextColor(tr, tg, tb);
-          pdf.setFontSize(8.9);
-          pdf.text(displayName, subX + subW / 2, currentY + rowH / 2 + 1.0, {
-            align: 'center',
-          });
+          pdf.setTextColor(0, 0, 0);
+          pdf.setFontSize(fontSize);
+          for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+            for (const line of groups[gIdx]) {
+              pdf.text(toAsciiFallbackIfNeeded(line, false), x + colW / 2, yCursor, {
+                align: 'center',
+              });
+              yCursor += lineH;
+            }
+            if (gIdx < groups.length - 1) yCursor += roleGap;
+          }
         }
       }
     }
-    currentY += rowH;
+    pdf.setDrawColor(17, 24, 39);
+    pdf.setLineWidth(0.4);
+    pdf.line(marginX, currentY + dutyH, marginX + contentW, currentY + dutyH);
+    currentY += dutyH;
   }
+
+  pdf.setDrawColor(17, 24, 39);
+  pdf.setLineWidth(0.5);
+  pdf.rect(marginX, tableTop, contentW, currentY - tableTop);
 
   return pdf;
 }
@@ -690,7 +792,7 @@ export const buildSchedulePdfDocument = generateSchedulePdfDocument;
 export function generateSchedulePdfArrayBuffer(
   assignments: DailyAssignment[],
   data: StationWorkspaceData,
-  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'portrait' }
+  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'landscape' }
 ): ArrayBuffer {
   const doc = generateSchedulePdfDocument(assignments, data, options);
   return doc.output('arraybuffer');
@@ -699,11 +801,10 @@ export function generateSchedulePdfArrayBuffer(
 export async function exportScheduleToPdf(
   assignments: DailyAssignment[],
   data: StationWorkspaceData,
-  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'portrait' }
+  options: PdfExportOptions = { layoutMode: 'SINGLE_PAGE', orientation: 'landscape' }
 ): Promise<void> {
-  const { year, month } = data.settings;
-  const monthNameTR = TURKISH_MONTHS[month - 1];
+  const { month } = data.settings;
   const pdf = generateSchedulePdfDocument(assignments, data, options);
-  const filename = `Ulus_Nobet_Listesi_${monthNameTR}_${year}.pdf`;
+  const filename = getPdfExportFilename(month);
   pdf.save(filename);
 }

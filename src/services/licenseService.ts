@@ -1,3 +1,11 @@
+/**
+ * Oturum açma / lisans ve tek cihaz kilidi ana anahtarı.
+ * - false: Giriş ekranı ve uzaktan lisans kontrolü geçici olarak devre dışıdır;
+ *          tüm URL, cihaz ID, yerel hafıza anahtarları ve kilit ekranı ayarları korunur.
+ * - true:  Aynı ayarlarla oturum açma ve tek cihaz lisans kontrolü anında tekrar devreye girer.
+ */
+export const LICENSE_GATE_ENABLED = false;
+
 export const LICENSE_ENDPOINT_URL =
   'https://script.google.com/macros/s/AKfycbxkUv8xsjjN4oktWaS3FgRuHsarkWFRYKk0We7Vz0J4t9Di44lx9AcqSkoZH14B4RQ9oA/exec';
 

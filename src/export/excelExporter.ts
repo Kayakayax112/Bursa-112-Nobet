@@ -1229,9 +1229,8 @@ export async function exportScheduleToExcel(
   summaries: PersonMonthlySummary[],
   data: StationWorkspaceData
 ): Promise<void> {
-  const { year, month } = data.settings;
+  const { month } = data.settings;
   const monthNameTR = TURKISH_MONTHS[month - 1] || 'Ay';
-  const safeMonth = toSafeFileSlug(monthNameTR);
 
   const workbook = await createMonthlyExcel(assignments, summaries, data);
   const buffer = await workbook.xlsx.writeBuffer();
@@ -1241,7 +1240,7 @@ export async function exportScheduleToExcel(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `UlusNobet-${safeMonth}-${year}.xlsx`;
+  a.download = `${monthNameTR} Nöbet.xlsx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
