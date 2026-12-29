@@ -168,10 +168,19 @@ export function formatPersonBadgeName(rawName: string): string {
 }
 
 /**
- * Formats a personnel name in Turkish UPPERCASE for calendar PDF output.
+ * Formats a personnel name in Turkish UPPERCASE using ONLY the first name
+ * (no surname; for double/compound first names, uses only the first word).
+ * Preserves generic default worker driver labels ("İŞÇİ SÜRÜCÜ 1" / "İŞÇİ SÜRÜCÜ 2")
+ * so dual worker drivers remain distinguishable.
  */
 export function formatCalendarPersonNameUpper(rawName: string): string {
-  return rawName.trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
+  const normalized = rawName.trim().replace(/\s+/g, ' ');
+  if (!normalized) return '';
+  const upper = normalized.toLocaleUpperCase('tr-TR');
+  if (/^İŞÇİ(\s+SÜRÜCÜ)?(\s+\d+)?$/.test(upper)) {
+    return upper;
+  }
+  return normalized.split(' ')[0].toLocaleUpperCase('tr-TR');
 }
 
 function getShiftStartSortOrder(startTime: AssignmentSegment['startTime']): number {
@@ -183,9 +192,9 @@ function getShiftStartSortOrder(startTime: AssignmentSegment['startTime']): numb
 
 /**
  * Formats one role's segments (E.S., YSP, or SRC) into uppercase stacked lines:
- * - Single 24h person: ["MUHAMMED KAYA"]
- * - 12+12 split: ["MUHAMMED KAYA", "/MEHMET ÇELİK"] (no hour numbers, no space after '/')
- * - Non-12+12 split (e.g. 8+16, 16+8, 8+8+8): ["MUHAMMED KAYA(8)", "/MEHMET ÇELİK(16)"]
+ * - Single 24h person: ["MUHAMMED"]
+ * - 12+12 split: ["MUHAMMED", "/MEHMET"] (no hour numbers, no space after '/')
+ * - Non-12+12 split (e.g. 8+16, 16+8, 8+8+8): ["MUHAMMED(8)", "/MEHMET(16)"]
  *   (no space before '(' and no space after '/')
  * Always sorted chronologically so the morning worker is first and evening/night worker follows.
  */

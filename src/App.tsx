@@ -905,6 +905,7 @@ function SchedulerApp({
 
         {currentStep === 1 && (
           <StepPersonnel
+            settings={workspace.settings}
             personnel={workspace.personnel}
             onUpdatePersonnel={handleUpdatePersonnel}
             onPrevStep={() => setCurrentStep(0)}

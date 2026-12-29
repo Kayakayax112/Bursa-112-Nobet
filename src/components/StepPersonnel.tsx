@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   canTitleBeES,
+  isDualWorkerDriverMode,
+  MonthlySettings,
   Person,
   PersonTitle,
   PrimaryPool,
@@ -27,6 +29,7 @@ import {
 } from 'lucide-react';
 
 interface StepPersonnelProps {
+  settings?: MonthlySettings;
   personnel: Person[];
   onUpdatePersonnel: (next: Person[]) => void;
   onPrevStep: () => void;
@@ -34,11 +37,13 @@ interface StepPersonnelProps {
 }
 
 export const StepPersonnel: React.FC<StepPersonnelProps> = ({
+  settings,
   personnel,
   onUpdatePersonnel,
   onPrevStep,
   onNextStep,
 }) => {
+  const hideWorker8h16hColumn = isDualWorkerDriverMode(settings);
   const [newName, setNewName] = useState('');
   const [newTitle, setNewTitle] = useState<PersonTitle>('AABT');
   const [newPool, setNewPool] = useState<PrimaryPool>('ES_YSP');
@@ -692,52 +697,54 @@ export const StepPersonnel: React.FC<StepPersonnelProps> = ({
               </button>
             </div>
 
-            {newPool === 'ES_YSP' ? (
-              <div className="flex items-center gap-2 pl-2 border-l border-violet-200">
-                <label
-                  className="font-bold text-cyan-900 whitespace-nowrap"
-                  title="İşçi Sürücü açıkken sürücüleri 24 saate tamamlamak için bu sağlıkçıdan ayda maksimum kaç adet 8 saat kesilebileceği (Boş bırakılırsa diğer yazılmayanlarla eşit dağıtılır)"
-                >
-                  Maks. 8s Kesinti (Adet):
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={15}
-                  step={1}
-                  placeholder="Eşit Dağıt"
-                  value={newMax8HourTrimCount}
-                  onChange={(e) => setNewMax8HourTrimCount(e.target.value)}
-                  className="w-24 px-2 py-1.5 text-xs font-mono tabular-nums font-bold text-center bg-white border border-cyan-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-600"
-                />
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 pl-2 border-l border-violet-200">
-                <span className="font-bold text-cyan-900 whitespace-nowrap">
-                  Sürücü 16s Tercihi:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextVal = !newDriverMin16Hours;
-                    setNewDriverMin16Hours(nextVal);
-                    if (nextVal) {
-                      setNewWantsOT(false);
-                      setNewOTPriority(false);
-                      setNewTargetOvertimeHours('');
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
-                    newDriverMin16Hours
-                      ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white border-cyan-700 shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-300 hover:bg-cyan-50'
-                  }`}
-                  title="Etkin olduğunda sürücüler arasında en az 16 saatlik nöbet bu sürücüye yazılır ve 16 saatlik nöbet eklenmemesi için fazla mesai yazılmaz"
-                >
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  {newDriverMin16Hours ? '✓ Min 16 Saat (FM Yok)' : 'Min 16 Saat'}
-                </button>
-              </div>
+            {!hideWorker8h16hColumn && (
+              newPool === 'ES_YSP' ? (
+                <div className="flex items-center gap-2 pl-2 border-l border-violet-200">
+                  <label
+                    className="font-bold text-cyan-900 whitespace-nowrap"
+                    title="İşçi Sürücü açıkken sürücüleri 24 saate tamamlamak için bu sağlıkçıdan ayda maksimum kaç adet 8 saat kesilebileceği (Boş bırakılırsa diğer yazılmayanlarla eşit dağıtılır)"
+                  >
+                    Maks. 8s Kesinti (Adet):
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={15}
+                    step={1}
+                    placeholder="Eşit Dağıt"
+                    value={newMax8HourTrimCount}
+                    onChange={(e) => setNewMax8HourTrimCount(e.target.value)}
+                    className="w-24 px-2 py-1.5 text-xs font-mono tabular-nums font-bold text-center bg-white border border-cyan-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-600"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 pl-2 border-l border-violet-200">
+                  <span className="font-bold text-cyan-900 whitespace-nowrap">
+                    Sürücü 16s Tercihi:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !newDriverMin16Hours;
+                      setNewDriverMin16Hours(nextVal);
+                      if (nextVal) {
+                        setNewWantsOT(false);
+                        setNewOTPriority(false);
+                        setNewTargetOvertimeHours('');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                      newDriverMin16Hours
+                        ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white border-cyan-700 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-cyan-50'
+                    }`}
+                    title="Etkin olduğunda sürücüler arasında en az 16 saatlik nöbet bu sürücüye yazılır ve 16 saatlik nöbet eklenmemesi için fazla mesai yazılmaz"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    {newDriverMin16Hours ? '✓ Min 16 Saat (FM Yok)' : 'Min 16 Saat'}
+                  </button>
+                </div>
+              )
             )}
           </div>
         </form>
@@ -816,12 +823,14 @@ export const StepPersonnel: React.FC<StepPersonnelProps> = ({
                 <th className="py-3.5 px-2.5 text-center bg-emerald-950" title="Personel özel hedef fazla mesai saati (Örn: 16, 24, 32, 40). Girildiğinde yazdığınız değere en yakın fazla mesai verilir.">
                   Hedef FM (Saat)
                 </th>
-                <th
-                  className="py-3.5 px-2.5 text-center bg-cyan-950 whitespace-nowrap"
-                  title="Sağlıkçılar için: Sürücüleri 24 saate tamamlamak için ayda maksimum kaç kez 8 saat kesileceği. Sürücüler için: Min 16 Saat butonu (etkinken sürücüler arasında en az 16 saat bu sürücüye yazılır ve fazla mesai eklenmez)."
-                >
-                  Maks. 8s Kesinti / Sürücü Min 16s
-                </th>
+                {!hideWorker8h16hColumn && (
+                  <th
+                    className="py-3.5 px-2.5 text-center bg-cyan-950 whitespace-nowrap"
+                    title="Sağlıkçılar için: Sürücüleri 24 saate tamamlamak için ayda maksimum kaç kez 8 saat kesileceği. Sürücüler için: Min 16 Saat butonu (etkinken sürücüler arasında en az 16 saat bu sürücüye yazılır ve fazla mesai eklenmez)."
+                  >
+                    Maks. 8s Kesinti / Sürücü Min 16s
+                  </th>
+                )}
                 <th className="py-3.5 px-2.5 text-center">Fazla Mesai</th>
                 <th className="py-3.5 px-2.5 text-center">Ekstra FM Önceliği</th>
                 <th className="py-3.5 px-2.5 text-right">Sil</th>
@@ -830,7 +839,7 @@ export const StepPersonnel: React.FC<StepPersonnelProps> = ({
             <tbody className="divide-y divide-slate-200 text-sm">
               {personnel.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-8 text-center text-slate-500">
+                  <td colSpan={hideWorker8h16hColumn ? 14 : 15} className="py-8 text-center text-slate-500">
                     Henüz personel eklenmedi. Yukarıdaki formdan personel ekleyebilirsiniz.
                   </td>
                 </tr>
@@ -1196,72 +1205,74 @@ export const StepPersonnel: React.FC<StepPersonnelProps> = ({
                       </div>
                     </td>
                     {/* Maksimum 8 Saat Kesinti Sayısı (Sürücüleri 24 Saate Tamamlama İçin) */}
-                    <td className="py-2.5 px-2.5 text-center bg-cyan-50/30">
-                      {p.primaryPool === 'ES_YSP' ? (
-                        <div className="inline-flex items-center justify-center gap-1">
-                          <input
-                            type="number"
-                            min={0}
-                            max={15}
-                            step={1}
-                            placeholder="Eşit Dağıt"
-                            value={p.max8HourTrimCount ?? ''}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              const num =
-                                raw === ''
-                                  ? null
-                                  : Math.max(0, Math.min(15, Math.floor(Number(raw))));
-                              handleUpdateRow(p.id, { max8HourTrimCount: num });
+                    {!hideWorker8h16hColumn && (
+                      <td className="py-2.5 px-2.5 text-center bg-cyan-50/30">
+                        {p.primaryPool === 'ES_YSP' ? (
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={15}
+                              step={1}
+                              placeholder="Eşit Dağıt"
+                              value={p.max8HourTrimCount ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const num =
+                                  raw === ''
+                                    ? null
+                                    : Math.max(0, Math.min(15, Math.floor(Number(raw))));
+                                handleUpdateRow(p.id, { max8HourTrimCount: num });
+                              }}
+                              title="Sürücüleri 24 saate tamamlamak için bu sağlıkçıdan ayda maksimum kaç adet 8 saat kesileceği (Örn: 0 = Hiç kesilmesin, 1 = En fazla 1 kez, 2 = En fazla 2 kez). Boş bırakılanlara eşit dağıtılır."
+                              className={`w-24 px-2 py-1.5 text-xs font-mono tabular-nums font-bold text-center rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-600 ${
+                                p.max8HourTrimCount != null
+                                  ? 'text-cyan-950 bg-cyan-50 border-2 border-cyan-500 shadow-2xs'
+                                  : 'text-slate-800 bg-white border border-cyan-300'
+                              }`}
+                            />
+                            {p.max8HourTrimCount != null && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateRow(p.id, { max8HourTrimCount: null })
+                                }
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Maksimum 8 saat kesinti sınırını temizle (Eşit dağılıma dön)"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextMin16 = !p.driverMin16Hours;
+                              handleUpdateRow(p.id, {
+                                driverMin16Hours: nextMin16,
+                                ...(nextMin16
+                                  ? {
+                                      wantsOvertime: false,
+                                      overtimePriority: false,
+                                      targetOvertimeHours: null,
+                                    }
+                                  : {}),
+                              });
                             }}
-                            title="Sürücüleri 24 saate tamamlamak için bu sağlıkçıdan ayda maksimum kaç adet 8 saat kesileceği (Örn: 0 = Hiç kesilmesin, 1 = En fazla 1 kez, 2 = En fazla 2 kez). Boş bırakılanlara eşit dağıtılır."
-                            className={`w-24 px-2 py-1.5 text-xs font-mono tabular-nums font-bold text-center rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-600 ${
-                              p.max8HourTrimCount != null
-                                ? 'text-cyan-950 bg-cyan-50 border-2 border-cyan-500 shadow-2xs'
-                                : 'text-slate-800 bg-white border border-cyan-300'
+                            title="Etkin olduğunda sürücüler arasında en az 16 saatlik nöbet bu sürücüye yazılır ve 16 saatlik nöbet eklenmemesi için fazla mesai yazılmaz"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                              p.driverMin16Hours
+                                ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white border-cyan-700 shadow-sm'
+                                : 'bg-white text-slate-600 border-slate-300 hover:bg-cyan-50 hover:border-cyan-300 hover:text-cyan-900'
                             }`}
-                          />
-                          {p.max8HourTrimCount != null && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateRow(p.id, { max8HourTrimCount: null })
-                              }
-                              className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors cursor-pointer"
-                              title="Maksimum 8 saat kesinti sınırını temizle (Eşit dağılıma dön)"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextMin16 = !p.driverMin16Hours;
-                            handleUpdateRow(p.id, {
-                              driverMin16Hours: nextMin16,
-                              ...(nextMin16
-                                ? {
-                                    wantsOvertime: false,
-                                    overtimePriority: false,
-                                    targetOvertimeHours: null,
-                                  }
-                                : {}),
-                            });
-                          }}
-                          title="Etkin olduğunda sürücüler arasında en az 16 saatlik nöbet bu sürücüye yazılır ve 16 saatlik nöbet eklenmemesi için fazla mesai yazılmaz"
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
-                            p.driverMin16Hours
-                              ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white border-cyan-700 shadow-sm'
-                              : 'bg-white text-slate-600 border-slate-300 hover:bg-cyan-50 hover:border-cyan-300 hover:text-cyan-900'
-                          }`}
-                        >
-                          <Minimize2 className="w-3 h-3 shrink-0" />
-                          {p.driverMin16Hours ? 'Min 16 Saat (Aktif)' : 'Min 16 Saat'}
-                        </button>
-                      )}
-                    </td>
+                          >
+                            <Minimize2 className="w-3 h-3 shrink-0" />
+                            {p.driverMin16Hours ? 'Min 16 Saat (Aktif)' : 'Min 16 Saat'}
+                          </button>
+                        )}
+                      </td>
+                    )}
                     {/* Fazla Mesai Toggle */}
                     <td className="py-2.5 px-2.5 text-center">
                       <button
@@ -1320,8 +1331,12 @@ export const StepPersonnel: React.FC<StepPersonnelProps> = ({
         </div>
 
         <div className="mt-4 p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl text-xs text-indigo-950 flex flex-wrap items-center gap-x-5 gap-y-1 font-medium">
-          <span>• <strong>Maks. 8s Kesinti (Sağlıkçı):</strong> İşçi Sürücü açıkken sürücüleri 24 saate tamamlamak için sağlıkçılardan yapılacak 8'er saatlik kesintilerde kişiye özel üst sınır belirler. <strong>Yazmadığınız personellere eşit dağıtılır</strong>, sayı yazdığınız personellere ise <strong>maksimum yazdığınız sayı kadar</strong> kesinti yapılır (Örn: 0 yazarsanız hiç 8 saat kesilmez).</span>
-          <span>• <strong>Min 16 Saat (Sürücü):</strong> Sürücüler için etkinleştirildiğinde, sürücüler arasında <strong>en az 16 saatlik nöbet</strong> o sürücüye yazılır ve ekstra 16 saatlik nöbet eklenmemesi için <strong>fazla mesai yazılmaz</strong>.</span>
+          {!hideWorker8h16hColumn && (
+            <>
+              <span>• <strong>Maks. 8s Kesinti (Sağlıkçı):</strong> İşçi Sürücü açıkken sürücüleri 24 saate tamamlamak için sağlıkçılardan yapılacak 8'er saatlik kesintilerde kişiye özel üst sınır belirler. <strong>Yazmadığınız personellere eşit dağıtılır</strong>, sayı yazdığınız personellere ise <strong>maksimum yazdığınız sayı kadar</strong> kesinti yapılır (Örn: 0 yazarsanız hiç 8 saat kesilmez).</span>
+              <span>• <strong>Min 16 Saat (Sürücü):</strong> Sürücüler için etkinleştirildiğinde, sürücüler arasında <strong>en az 16 saatlik nöbet</strong> o sürücüye yazılır ve ekstra 16 saatlik nöbet eklenmemesi için <strong>fazla mesai yazılmaz</strong>.</span>
+            </>
+          )}
           <span>• <strong>Destek Tercihi & Önceliği:</strong> Destek nöbetleri öncelikle <strong>Destek İstiyor</strong> seçilenler arasında dengeli paylaştırılır; <strong>Öncelikli Destek</strong> seçilen kişiye tamamı verilmez, mümkünse diğer destek isteyenlerden <strong>1 tık fazla</strong> olması yeterlidir.</span>
           <span>• <strong>Hedef FM (Saat):</strong> Personel için hedef fazla mesai (örn: 16, 24, 32, 40) girdiğinizde, algoritma o personele yazdığınız değere en yakın fazla mesaiyi verir.</span>
           <span>• <strong>Günaşırı Çalışmasın:</strong> Kesin kısıttır; seçili personele hiçbir koşulda günaşırı nöbet yazılmaz.</span>
