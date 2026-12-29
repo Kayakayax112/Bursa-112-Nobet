@@ -8660,16 +8660,14 @@ export function balanceScheduleOvertime(
   }
 
   // PHASE 2: If maxAllowedSplits > 0, apply 12+12 splits step-by-step.
+  // Core rule for all 12+12 buttons (unless user explicitly selected custom split targets):
+  // Always split a 24h shift from the HIGHEST-overtime feasible donor and give 12h to the
+  // LOWEST-overtime eligible receiver (strictly donor.overtimeHours - recv.overtimeHours > 12).
+  // If the highest-overtime donor has no valid split, automatically fall back to the next highest donor.
   for (let splitStep = 0; splitStep < maxAllowedSplits; splitStep++) {
-    const priorityAvailableCount = currentSummaries.filter(
-      (s) =>
-        (s.wantsOvertime && s.overtimePriority && s.overtime12Count === 0) ||
-        (preferredSplitPersonIds && preferredSplitPersonIds.includes(s.personId))
-    ).length;
-
     const effectiveSpread =
       balanceScope === 'WITHIN_POOL' ? currentObj.withinPoolRawMaxSpread : currentObj.spread;
-    if (effectiveSpread === 0 && priorityAvailableCount === 0) {
+    if (effectiveSpread <= 12 && !hasUserSelectedSplitGroup) {
       break;
     }
 
@@ -8682,16 +8680,15 @@ export function balanceScheduleOvertime(
     const isUserPreferred = (pid: string) =>
       Boolean(preferredSplitPersonIds && preferredSplitPersonIds.includes(pid));
 
+    // Highest-overtime donors FIRST; tie-break non-want-overtime donors first, then non-priority donors
     const donors = [...currentSummaries]
-      .filter((s) => s.overtimeHours > 0 || (isUserPreferred(s.personId) && s.shift24Count > 0))
+      .filter((s) => s.shift24Count > 0 && (s.overtimeHours > 0 || isUserPreferred(s.personId)))
       .sort((a, b) => {
-        const aUserPref = isUserPreferred(a.personId);
-        const bUserPref = isUserPreferred(b.personId);
         if (b.overtimeHours !== a.overtimeHours) {
           return b.overtimeHours - a.overtimeHours;
         }
-        if (aUserPref !== bUserPref) {
-          return aUserPref ? 1 : -1;
+        if (a.wantsOvertime !== b.wantsOvertime) {
+          return a.wantsOvertime ? 1 : -1;
         }
         if (a.overtimePriority !== b.overtimePriority) {
           return a.overtimePriority ? 1 : -1;
@@ -8699,34 +8696,45 @@ export function balanceScheduleOvertime(
         return b.totalHours - a.totalHours;
       });
 
+    // Lowest-overtime receivers FIRST; tie-break user-preferred / overtime-priority / lowest total hours
     const eligReceivers = [...currentSummaries]
       .filter((s) =>
         strictUserSelectedSplitOnly
           ? isUserPreferred(s.personId)
-          : (s.wantsOvertime || isUserPreferred(s.personId)) && s.overtime12Count === 0
+          : s.wantsOvertime || isUserPreferred(s.personId)
       )
       .sort((a, b) => {
-        const aPref = isUserPreferred(a.personId) ? 1 : 0;
-        const bPref = isUserPreferred(b.personId) ? 1 : 0;
-        if (bPref !== aPref) return bPref - aPref;
-        if (a.overtime12Count !== b.overtime12Count) {
-          return a.overtime12Count - b.overtime12Count;
-        }
-        if (a.overtimePriority !== b.overtimePriority) {
-          return a.overtimePriority ? -1 : 1;
+        if (hasUserSelectedSplitGroup) {
+          const aPref = isUserPreferred(a.personId) ? 1 : 0;
+          const bPref = isUserPreferred(b.personId) ? 1 : 0;
+          if (bPref !== aPref) return bPref - aPref;
         }
         if (a.overtimeHours !== b.overtimeHours) {
           return a.overtimeHours - b.overtimeHours;
         }
+        if (a.overtimePriority !== b.overtimePriority) {
+          return a.overtimePriority ? -1 : 1;
+        }
         return a.totalHours - b.totalHours;
       });
 
-    if (eligReceivers.length === 0) break;
+    if (donors.length === 0 || eligReceivers.length === 0) break;
 
-    const priorityReceivers = eligReceivers.filter((s) => s.overtimePriority);
     const userPreferredReceivers = eligReceivers.filter((s) => isUserPreferred(s.personId));
 
     for (const donor of donors) {
+      // Once we have already found a valid equalizing split from a strictly higher-overtime donor,
+      // stop checking lower-overtime donors (strictly respect highest-donor-first order).
+      if (
+        !hasUserSelectedSplitGroup &&
+        bestSplitDetail &&
+        donor.overtimeHours <
+          (currentSummaries.find((s) => s.personId === bestSplitDetail!.originalPersonId)
+            ?.overtimeHours ?? Infinity)
+      ) {
+        break;
+      }
+
       for (let dIdx = 0; dIdx < workingAssignments.length; dIdx++) {
         const day = workingAssignments[dIdx];
         for (const { key, role } of roles) {
@@ -8759,7 +8767,7 @@ export function balanceScheduleOvertime(
                 );
               }
             }
-          } else {
+          } else if (hasUserSelectedSplitGroup) {
             for (let i = 0; i < userPreferredReceivers.length; i++) {
               for (let j = 0; j < userPreferredReceivers.length; j++) {
                 if (i === j) continue;
@@ -8769,71 +8777,42 @@ export function balanceScheduleOvertime(
                 );
               }
             }
-
             for (const pref of userPreferredReceivers) {
-              for (const prio of priorityReceivers) {
-                if (prio.personId === pref.personId) continue;
-                pushPair(pref.personId, prio.personId);
-                pushPair(prio.personId, pref.personId);
-              }
-              if (
-                donor.wantsOvertime &&
-                donor.overtime12Count === 0 &&
-                donor.personId !== pref.personId
-              ) {
-                pushPair(pref.personId, donor.personId);
+              if (donor.personId !== pref.personId && donor.overtimeHours - pref.overtimeHours > 12) {
                 pushPair(donor.personId, pref.personId);
+                pushPair(pref.personId, donor.personId);
               }
               for (const recv of eligReceivers) {
                 if (recv.personId === pref.personId) continue;
-                pushPair(pref.personId, recv.personId);
-                pushPair(recv.personId, pref.personId);
+                if (donor.overtimeHours - recv.overtimeHours > 12) {
+                  pushPair(pref.personId, recv.personId);
+                  pushPair(recv.personId, pref.personId);
+                }
               }
             }
+          } else {
+            // Standard 12+12 equalization:
+            // Split donor's 24h shift into donor (12h) + lower-overtime receiver (12h).
+            // Try lowest-overtime receivers FIRST.
+            for (const recv of eligReceivers) {
+              if (recv.personId === donor.personId) continue;
+              if (donor.overtimeHours - recv.overtimeHours <= 12) continue;
+              pushPair(donor.personId, recv.personId);
+              pushPair(recv.personId, donor.personId);
+            }
 
-            if (!hasUserSelectedSplitGroup) {
-              for (let i = 0; i < priorityReceivers.length; i++) {
-                for (let j = 0; j < priorityReceivers.length; j++) {
+            // Secondary fallback ONLY if donor itself cannot legally hold 12h on that day:
+            // give donor's 24h as 12h + 12h to two strictly lower-overtime receivers.
+            if (donor.overtimeHours >= 24) {
+              const lowReceivers = eligReceivers.filter(
+                (r) =>
+                  r.personId !== donor.personId &&
+                  donor.overtimeHours - r.overtimeHours >= 24
+              );
+              for (let i = 0; i < lowReceivers.length; i++) {
+                for (let j = 0; j < lowReceivers.length; j++) {
                   if (i === j) continue;
-                  pushPair(priorityReceivers[i].personId, priorityReceivers[j].personId);
-                }
-              }
-
-              for (const prio of priorityReceivers) {
-                if (
-                  donor.wantsOvertime &&
-                  donor.overtime12Count === 0 &&
-                  donor.personId !== prio.personId
-                ) {
-                  pushPair(prio.personId, donor.personId);
-                  pushPair(donor.personId, prio.personId);
-                }
-                for (const recv of eligReceivers) {
-                  if (recv.personId === prio.personId) continue;
-                  pushPair(prio.personId, recv.personId);
-                  pushPair(recv.personId, prio.personId);
-                }
-              }
-
-              for (const recv of eligReceivers) {
-                if (recv.personId === donor.personId) continue;
-                if (donor.overtimeHours - recv.overtimeHours <= 12) continue;
-                if (donor.overtime12Count === 0) {
-                  pushPair(donor.personId, recv.personId);
-                  pushPair(recv.personId, donor.personId);
-                }
-              }
-              if (donor.overtimeHours >= 24) {
-                const lowReceivers = eligReceivers.filter(
-                  (r) =>
-                    r.personId !== donor.personId &&
-                    donor.overtimeHours - r.overtimeHours >= 24
-                );
-                for (let i = 0; i < lowReceivers.length; i++) {
-                  for (let j = 0; j < lowReceivers.length; j++) {
-                    if (i === j) continue;
-                    pushPair(lowReceivers[i].personId, lowReceivers[j].personId);
-                  }
+                  pushPair(lowReceivers[i].personId, lowReceivers[j].personId);
                 }
               }
             }
@@ -8899,14 +8878,9 @@ export function balanceScheduleOvertime(
                 preferredSplitPersonIds
               );
 
-              const p1 = personMap.get(firstPid);
-              const p2 = personMap.get(secondPid);
               const pairPrefCount =
                 (isUserPreferred(firstPid) ? 1 : 0) +
                 (isUserPreferred(secondPid) ? 1 : 0);
-              const pairPrioCount =
-                (p1?.wantsOvertime && p1?.overtimePriority ? 1 : 0) +
-                (p2?.wantsOvertime && p2?.overtimePriority ? 1 : 0);
 
               if (nextObj.avoidViolations > currentObj.avoidViolations) continue;
               if (nextObj.wantSatisfiedCount < currentObj.wantSatisfiedCount) continue;
@@ -8924,39 +8898,66 @@ export function balanceScheduleOvertime(
                 continue;
               }
 
-              if (
-                pairPrefCount === 0 &&
-                pairPrioCount === 0 &&
-                !isCandidateStrictlyBetterOvertime(
-                  currentObj,
-                  nextObj,
-                  false,
-                  false,
-                  allowCrossPoolEqualization,
-                  true
-                )
-              ) {
+              // Compute receiver overtime BEFORE this split (the lower-overtime person gaining 12h)
+              const recvPid =
+                firstPid === donor.personId
+                  ? secondPid
+                  : secondPid === donor.personId
+                  ? firstPid
+                  : firstPid;
+              const recvBefore =
+                currentSummaries.find((s) => s.personId === recvPid)?.overtimeHours ?? 0;
+              const otherRecvBefore =
+                firstPid !== donor.personId && secondPid !== donor.personId
+                  ? Math.max(
+                      currentSummaries.find((s) => s.personId === firstPid)?.overtimeHours ?? 0,
+                      currentSummaries.find((s) => s.personId === secondPid)?.overtimeHours ?? 0
+                    )
+                  : recvBefore;
+              const keptByDonor = firstPid === donor.personId || secondPid === donor.personId;
+
+              // Ensure the split genuinely reduces overtime variance/imbalance (even for 16h -> 0h where ΔsumSq = 96)
+              const currVar =
+                balanceScope === 'WITHIN_POOL' ? currentObj.withinPoolSumSq : currentObj.sumSqOvertime;
+              const nextVar =
+                balanceScope === 'WITHIN_POOL' ? nextObj.withinPoolSumSq : nextObj.sumSqOvertime;
+              const currRawSpread =
+                balanceScope === 'WITHIN_POOL' ? currentObj.withinPoolRawMaxSpread : currentObj.spread;
+              const nextRawSpread =
+                balanceScope === 'WITHIN_POOL' ? nextObj.withinPoolRawMaxSpread : nextObj.spread;
+              const improvesBalance =
+                nextObj.nonWantOvertimeHours < currentObj.nonWantOvertimeHours ||
+                nextRawSpread < currRawSpread ||
+                nextVar < currVar;
+
+              if (pairPrefCount === 0 && !improvesBalance) {
                 continue;
               }
 
-              const spreadMetric =
-                balanceScope === 'WITHIN_POOL' ? nextObj.withinPoolMaxSpread : nextObj.spread;
-              const sumSqMetric =
-                balanceScope === 'WITHIN_POOL' ? nextObj.withinPoolSumSq : nextObj.sumSqOvertime;
               const addedEo = Math.max(0, nextObj.totalEveryOtherCount - currentObj.totalEveryOtherCount);
               const addedMinEo = Math.max(0, nextObj.minimizeTotal - currentObj.minimizeTotal);
+              const donorNonWantBonus = !donor.wantsOvertime ? 1 : 0;
+              const recvPrioBonus =
+                (personMap.get(recvPid)?.wantsOvertime && personMap.get(recvPid)?.overtimePriority ? 1 : 0);
 
               const rankScore =
-                pairPrefCount * 10_000_000_000 +
-                pairPrioCount * 1_000_000_000 +
-                nextObj.prioritySplit12Count * 100_000_000 -
-                spreadMetric * 1_000_000 -
-                nextObj.maxOvertime * 100_000 -
+                pairPrefCount * 1_000_000_000_000 +
+                // 1. Always cut from highest-overtime donor first
+                donor.overtimeHours * 1_000_000_000 +
+                // 2. If tied at max overtime, prefer cutting from a donor who doesn't want overtime
+                donorNonWantBonus * 100_000_000 +
+                // 3. Prefer splitting directly between donor & lowest receiver (donor keeps 12h)
+                (keptByDonor ? 50_000_000 : 0) +
+                // 4. Always give the 12h to the LOWEST-overtime eligible receiver first
+                (1000 - Math.max(recvBefore, otherRecvBefore)) * 1_000_000 +
+                // 5. Maximize variance & spread improvement
+                (currRawSpread - nextRawSpread) * 200_000 +
+                (currVar - nextVar) * 100 -
+                // 6. Mild tie-breakers: protect günaşırı & respect overtimePriority / support tiers
                 addedEo * 40_000 -
                 addedMinEo * 20_000 -
-                sumSqMetric * 100 -
                 nextObj.supportTierPenalty * 500 +
-                nextObj.priorityOvertimeHours * 10;
+                recvPrioBonus * 1_000;
 
               if (rankScore > bestSplitRank) {
                 bestSplitRank = rankScore;
