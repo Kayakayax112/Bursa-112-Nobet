@@ -359,11 +359,11 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                3. İşçi Sürücü Özelliği ({isDualWorkerMode ? '2 İşçi · 12s + 12s · Pzt/Sal/Per/Cum' : '1 İşçi · 09:00–17:00 · 8 Saat'})
+                3. İşçi Sürücü Özelliği ({isDualWorkerMode ? '2 İşçi · 12s + 12s · Sal/Çar/Cum/Cmt' : '1 İşçi · 09:00–17:00 · 8 Saat'})
               </h2>
               <p className="text-sm text-slate-600 mt-0.5">
                 {isDualWorkerMode
-                  ? 'Aktif edildiğinde 2 İşçi Sürücü Pazartesi, Salı, Perşembe ve Cuma günleri 12 saat gündüz + 12 saat gece çalışarak 24 saati tamamlar. Çarşamba, Cumartesi ve Pazar günleri kadrolu sürücüler 24 saat çalışır.'
+                  ? 'Aktif edildiğinde 2 İşçi Sürücü Salı, Çarşamba, Cuma ve Cumartesi günleri 12 saat gündüz + 12 saat gece çalışarak 24 saati tamamlar. Perşembe, Pazar ve Pazartesi günleri kadrolu sürücüler 24 saat çalışır.'
                   : 'Aktif edildiğinde listeye 1 İşçi Sürücü eklenir. Pazar günleri ve resmi tatiller hariç her gün 8 saat (09:00–17:00) çalışır; sürücülerin kalan 16 saatlik nöbetleri sağlıkçılardan eşit 8’er saat kesilerek 24 saate tamamlanır veya sürücü destek isteyenlere dengeli aktarılır.'}
               </p>
             </div>
@@ -408,7 +408,7 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                   İşçi Sürücü Çalışma Sistemi
                 </div>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Aya göre eski tek işçi (8s) veya yeni ikili işçi (Pzt/Sal/Per/Cum 12s+12s) sistemini seçebilirsiniz.
+                  Aya göre eski tek işçi (8s) veya yeni ikili işçi (Sal/Çar/Cum/Cmt 12s+12s) sistemini seçebilirsiniz.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -440,7 +440,7 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                       : 'bg-amber-50 text-amber-900 border-amber-200 hover:border-amber-400'
                   }`}
                 >
-                  Yeni Sistem: 2 İşçi · Pzt/Sal/Per/Cum (12s+12s)
+                  Yeni Sistem: 2 İşçi · Sal/Çar/Cum/Cmt (12s+12s)
                 </button>
               </div>
             </div>
@@ -496,10 +496,10 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                 <div className="p-4 bg-white border-2 border-amber-200 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-extrabold text-slate-900">
-                      Pazartesi &amp; Salı Gündüz 12 (09:00–21:00) Kim Başlasın?
+                      Salı &amp; Çarşamba Gündüz 12 (09:00–21:00) Kim Başlasın?
                     </div>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      Seçilen işçi sürücü Pzt/Sal <strong>Gündüz 12</strong>, Per/Cum <strong>Gece 12</strong> tutar; diğeri tam tersi düzende çalışır.
+                      Seçilen işçi sürücü Sal/Çar <strong>Gündüz 12</strong>, Cum/Cmt <strong>Gece 12</strong> tutar; diğeri tam tersi düzende çalışır.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -537,7 +537,7 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl">
                     <div className="text-[10px] font-bold text-amber-800 uppercase">İŞÇİ SÜRÜCÜ GÜNÜ</div>
                     <div className="text-base font-extrabold text-amber-950 mt-0.5">
-                      {dualWorkerDriverStats.workdayCount} Gün (Pzt/Sal/Per/Cum)
+                      {dualWorkerDriverStats.workdayCount} Gün (Sal/Çar/Cum/Cmt)
                     </div>
                   </div>
                   <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl">
@@ -557,7 +557,7 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                     </div>
                   </div>
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                    <div className="text-[10px] font-bold text-slate-600 uppercase">ÇAR/CMT/PAZ (24S SRC)</div>
+                    <div className="text-[10px] font-bold text-slate-600 uppercase">PER/PAZ/PZT (24S SRC)</div>
                     <div className="text-base font-extrabold text-slate-900 mt-0.5">
                       {dualWorkerDriverStats.regularSrcDayCount} Gün
                     </div>
@@ -569,24 +569,24 @@ export const StepMonthSettings: React.FC<StepMonthSettingsProps> = ({
                     Aktif Planlama Kuralı (İkili 12 Saat Sistemi):
                   </div>
                   <p>
-                    • <strong>Çalışma Günleri:</strong> <strong>{getWorkerDriverDisplayName(settings)}</strong> ve <strong>{getWorkerDriver2DisplayName(settings)}</strong> yalnızca <strong>Pazartesi, Salı, Perşembe ve Cuma</strong> günleri 12&apos;şer saat (09:00–21:00 ve 21:00–09:00) çalışarak 24 saati birlikte tamamlar.
+                    • <strong>Çalışma Günleri:</strong> <strong>{getWorkerDriverDisplayName(settings)}</strong> ve <strong>{getWorkerDriver2DisplayName(settings)}</strong> yalnızca <strong>Salı, Çarşamba, Cuma ve Cumartesi</strong> günleri 12&apos;şer saat (09:00–21:00 ve 21:00–09:00) çalışarak 24 saati birlikte tamamlar.
                   </p>
                   <p>
                     • <strong>Dönüşüm Kuralı (Kesintisiz 24s Yasak):</strong>{' '}
                     {workerDriverFirstDayShift === 1 ? (
                       <>
-                        <strong>{getWorkerDriverDisplayName(settings)}</strong> Pzt/Sal <strong>Gündüz 12</strong>, Per/Cum <strong>Gece 12</strong>;{' '}
-                        <strong>{getWorkerDriver2DisplayName(settings)}</strong> Pzt/Sal <strong>Gece 12</strong>, Per/Cum <strong>Gündüz 12</strong> tutar.
+                        <strong>{getWorkerDriverDisplayName(settings)}</strong> Sal/Çar <strong>Gündüz 12</strong>, Cum/Cmt <strong>Gece 12</strong>;{' '}
+                        <strong>{getWorkerDriver2DisplayName(settings)}</strong> Sal/Çar <strong>Gece 12</strong>, Cum/Cmt <strong>Gündüz 12</strong> tutar.
                       </>
                     ) : (
                       <>
-                        <strong>{getWorkerDriver2DisplayName(settings)}</strong> Pzt/Sal <strong>Gündüz 12</strong>, Per/Cum <strong>Gece 12</strong>;{' '}
-                        <strong>{getWorkerDriverDisplayName(settings)}</strong> Pzt/Sal <strong>Gece 12</strong>, Per/Cum <strong>Gündüz 12</strong> tutar.
+                        <strong>{getWorkerDriver2DisplayName(settings)}</strong> Sal/Çar <strong>Gündüz 12</strong>, Cum/Cmt <strong>Gece 12</strong>;{' '}
+                        <strong>{getWorkerDriverDisplayName(settings)}</strong> Sal/Çar <strong>Gece 12</strong>, Cum/Cmt <strong>Gündüz 12</strong> tutar.
                       </>
                     )}
                   </p>
                   <p>
-                    • <strong>Diğer Günler &amp; Sağlık Ekibi:</strong> <strong>Çarşamba, Cumartesi ve Pazar</strong> günleri kadrolu sürücüler 24 saat çalışır. Sağlık personellerinden 8&apos;er saat kesinti yapılmaz; tamamı 24 saatlik normal düzeninde planlanır.
+                    • <strong>Diğer Günler &amp; Sağlık Ekibi:</strong> <strong>Perşembe, Pazar ve Pazartesi</strong> günleri kadrolu sürücüler 24 saat çalışır. Sağlık personellerinden 8&apos;er saat kesinti yapılmaz; tamamı 24 saatlik normal düzeninde planlanır.
                   </p>
                 </div>
               </>

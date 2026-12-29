@@ -342,10 +342,10 @@ export interface MonthlySettings {
   requiredHours: number; // e.g., 176
   overtimeBalanceScope?: OvertimeBalanceScope; // 'WITHIN_POOL' = Sürücü/Sağlıkçı kendi aralarında eşit | 'ALL_STATION' = Tüm listede eşit
   workerDriverEnabled?: boolean; // İşçi Sürücü modu (Aktif / Pasif)
-  workerDriverMode?: WorkerDriverMode; // 'CLASSIC_8H' = 1 işçi 09:00-17:00 (8s) | 'DUAL_12H_MON_TUE_THU_FRI' = 2 işçi Pzt/Sal/Per/Cum (12s+12s)
+  workerDriverMode?: WorkerDriverMode; // 'CLASSIC_8H' = 1 işçi 09:00-17:00 (8s) | 'DUAL_12H_MON_TUE_THU_FRI' = 2 işçi Sal/Çar/Cum/Cmt (12s+12s)
   workerDriverName?: string; // Opsiyonel 1. İşçi Sürücü adı (varsayılan: "İşçi Sürücü" veya ikili modda "İşçi Sürücü 1")
   workerDriverName2?: string; // Opsiyonel 2. İşçi Sürücü adı (varsayılan: "İşçi Sürücü 2")
-  workerDriverFirstDayShift?: 1 | 2; // İkili 12s modda Pzt/Sal Gündüz 12 (09:00-21:00) tutacak işçi sürücü (1 veya 2; varsayılan: 1)
+  workerDriverFirstDayShift?: 1 | 2; // İkili 12s modda Sal/Çar Gündüz 12 (09:00-21:00) tutacak işçi sürücü (1 veya 2; varsayılan: 1)
   workerDriverCompleteTo24?: boolean; // Klasik 8s modda sürücülerin 16s nöbetlerini sağlıkçılardan 8s keserek 24s'ye tamamla (varsayılan: true)
 }
 
@@ -892,22 +892,22 @@ export function getWorkerDriverMonthStats(
 
 /**
  * Returns true if the dual 12h "İşçi Sürücü" mode works on `dateStr` (YYYY-MM-DD):
- * Strictly Monday (1), Tuesday (2), Thursday (4), and Friday (5).
- * Wednesday (3), Saturday (6), and Sunday (0) are covered by regular SRC drivers (24h).
+ * Strictly Tuesday (2), Wednesday (3), Friday (5), and Saturday (6).
+ * Sunday (0), Monday (1), and Thursday (4) are covered by regular SRC drivers (24h).
  */
 export function isDualWorkerDriverWorkday(dateStr: string): boolean {
   if (!dateStr) return false;
   const { year, month, day } = parseDateStr(dateStr);
   const dow = new Date(year, month - 1, day, 12, 0, 0).getDay(); // 0=Paz, 1=Pzt, 2=Sal, 3=Çar, 4=Per, 5=Cum, 6=Cmt
-  return dow === 1 || dow === 2 || dow === 4 || dow === 5;
+  return dow === 2 || dow === 3 || dow === 5 || dow === 6;
 }
 
 /**
  * Returns the exact Day 12h (09:00–21:00) and Night 12h (21:00–09:00) worker driver IDs
  * for `dateStr` in `DUAL_12H_MON_TUE_THU_FRI` mode:
- * - On Monday & Tuesday: `firstDayShift` works Day 12, the other works Night 12.
- * - On Thursday & Friday: roles swap so nobody ever works the same shift block or 24h continuously.
- * - On Wednesday, Saturday & Sunday: returns null.
+ * - On Tuesday & Wednesday: `firstDayShift` works Day 12, the other works Night 12.
+ * - On Friday & Saturday: roles swap so nobody ever works the same shift block or 24h continuously.
+ * - On Sunday, Monday & Thursday: returns null.
  */
 export function getDualWorkerDriverShiftPair(
   dateStr: string,
@@ -920,12 +920,12 @@ export function getDualWorkerDriverShiftPair(
   const firstId = firstIsWorker1 ? WORKER_DRIVER_ID : WORKER_DRIVER_2_ID;
   const secondId = firstIsWorker1 ? WORKER_DRIVER_2_ID : WORKER_DRIVER_ID;
 
-  if (dow === 1 || dow === 2) {
-    // Pazartesi & Salı
+  if (dow === 2 || dow === 3) {
+    // Salı & Çarşamba
     return { day12PersonId: firstId, night12PersonId: secondId };
   }
-  if (dow === 4 || dow === 5) {
-    // Perşembe & Cuma (ters vardiya)
+  if (dow === 5 || dow === 6) {
+    // Cuma & Cumartesi (ters vardiya)
     return { day12PersonId: secondId, night12PersonId: firstId };
   }
   return null;
@@ -964,7 +964,7 @@ export function getDualWorkerDriverMonthStats(
     workdayCount++;
     const { year: y, month: m, day: d } = parseDateStr(dStr);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
-    if (dow === 1 || dow === 2) monTueCount++;
+    if (dow === 2 || dow === 3) monTueCount++;
     else thuFriCount++;
 
     if (pair.day12PersonId === WORKER_DRIVER_ID) worker1Day12Count++;

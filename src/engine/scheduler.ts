@@ -1822,8 +1822,8 @@ function generateSrcCandidatesForDay(
       : null;
   };
 
-  // Dual 12h İşçi Sürücü mode: on Monday, Tuesday, Thursday, Friday two worker drivers cover the full 24h
-  // (one 09:00–21:00 Day 12h, the other 21:00–09:00 Night 12h, swapped between Mon/Tue and Thu/Fri).
+  // Dual 12h İşçi Sürücü mode: on Tuesday, Wednesday, Friday, Saturday two worker drivers cover the full 24h
+  // (one 09:00–21:00 Day 12h, the other 21:00–09:00 Night 12h, swapped between Tue/Wed and Fri/Sat).
   if (isDualWorkerDriverMode(data.settings)) {
     const pair = getDualWorkerDriverShiftPair(dateStr, data.settings);
     if (pair) {

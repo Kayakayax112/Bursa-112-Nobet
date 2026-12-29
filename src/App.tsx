@@ -745,7 +745,7 @@ function SchedulerApp({
                 </span>
               </div>
               <p className="text-xs text-indigo-200 mt-0.5 font-mono tabular-nums">
-                Seçili Dönem: <strong className="text-white">{formatMonthYearTR(workspace.settings.year, workspace.settings.month, true)}</strong> ({daysInMonth} Gün) · Hedef: <strong className="text-amber-300">{workspace.settings.requiredHours} Saat</strong> · {aabtCount} AABT{att4ModulCount > 0 ? ` / ${att4ModulCount} ATT (4M)` : ''} / {attCount} ATT{workspace.settings.workerDriverEnabled ? (workspace.settings.workerDriverMode === 'DUAL_12H_MON_TUE_THU_FRI' ? ' · İşçi Sürücü: 2×12s (Pzt/Sal/Per/Cum)' : workspace.settings.workerDriverCompleteTo24 === false ? ' · İşçi Sürücü: Aktif (16s)' : ' · İşçi Sürücü: Aktif (24s Tamamlama)') : ''}
+                Seçili Dönem: <strong className="text-white">{formatMonthYearTR(workspace.settings.year, workspace.settings.month, true)}</strong> ({daysInMonth} Gün) · Hedef: <strong className="text-amber-300">{workspace.settings.requiredHours} Saat</strong> · {aabtCount} AABT{att4ModulCount > 0 ? ` / ${att4ModulCount} ATT (4M)` : ''} / {attCount} ATT{workspace.settings.workerDriverEnabled ? (workspace.settings.workerDriverMode === 'DUAL_12H_MON_TUE_THU_FRI' ? ' · İşçi Sürücü: 2×12s (Sal/Çar/Cum/Cmt)' : workspace.settings.workerDriverCompleteTo24 === false ? ' · İşçi Sürücü: Aktif (16s)' : ' · İşçi Sürücü: Aktif (24s Tamamlama)') : ''}
               </p>
             </div>
           </div>

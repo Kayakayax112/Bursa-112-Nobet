@@ -686,7 +686,7 @@ export function validateEligibility(
             pair && pair.night12PersonId === seg.personId && seg.hours === 12 && seg.startTime === '21:00';
           if (!pair || (!expectedDay && !expectedNight)) {
             const expectedText = !pair
-              ? 'bu günde çalışamaz (Çarşamba, Cumartesi ve Pazar kadrolu sürücülerindir)'
+              ? 'bu günde çalışamaz (Perşembe, Pazar ve Pazartesi kadrolu sürücülerindir)'
               : pair.day12PersonId === seg.personId
               ? 'yalnızca 09:00–21:00 (Gündüz 12 saat) çalışabilir'
               : 'yalnızca 21:00–09:00 (Gece 12 saat) çalışabilir';
@@ -1889,7 +1889,7 @@ export function checkStrictEligibility(
       }
       return {
         eligible: false,
-        reason: 'İkili 12s İşçi Sürücü modunda yalnızca Pzt/Sal/Per/Cum günlerinde kendilerine atanan 12s gündüz/gece görevinde çalışırlar.',
+        reason: 'İkili 12s İşçi Sürücü modunda yalnızca Sal/Çar/Cum/Cmt günlerinde kendilerine atanan 12s gündüz/gece görevinde çalışırlar.',
       };
     }
     if (
@@ -2185,7 +2185,7 @@ export function validatePreGenerationInputs(data: StationWorkspaceData): Validat
         person: pName,
         date: fsrc.date,
         role: 'SRC',
-        message: `${formatDateTR(fsrc.date)} tarihinde ikili 12 saatlik İşçi Sürücü sistemi aktif olduğu için Pazartesi, Salı, Perşembe ve Cuma günleri 2 işçi sürücü tarafından (12s gündüz + 12s gece) doldurulur. Kadrolu personel (${pName}) için sabit SRC verilemez.`,
+        message: `${formatDateTR(fsrc.date)} tarihinde ikili 12 saatlik İşçi Sürücü sistemi aktif olduğu için Salı, Çarşamba, Cuma ve Cumartesi günleri 2 işçi sürücü tarafından (12s gündüz + 12s gece) doldurulur. Kadrolu personel (${pName}) için sabit SRC verilemez.`,
       });
     }
 

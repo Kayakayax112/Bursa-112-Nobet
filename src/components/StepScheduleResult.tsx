@@ -2981,7 +2981,7 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
                     const shift8Cnt = segs.filter((s) => s.hours === 8).length;
                     const isDual = isDualWorkerDriverMode(data.settings);
                     const roleBadgeText = isDual
-                      ? 'Pzt/Sal/Per/Cum · 12s Gündüz/Gece'
+                      ? 'Sal/Çar/Cum/Cmt · 12s Gündüz/Gece'
                       : '09:00–17:00 · Pazar & Tatil Hariç';
                     const dutyBreakdown = isDual
                       ? `${day12Cnt}×12G + ${night12Cnt}×12N`
