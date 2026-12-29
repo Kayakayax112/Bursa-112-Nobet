@@ -43,6 +43,7 @@ import { StepLeavesAndTrainings } from './components/StepLeavesAndTrainings';
 import { StepPreferencesAndModels } from './components/StepPreferencesAndModels';
 import { StepValidationAndGenerate } from './components/StepValidationAndGenerate';
 import { StepScheduleResult } from './components/StepScheduleResult';
+import { StepFeedback } from './components/StepFeedback';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { LicenseGate, LicenseGateMode } from './components/LicenseGate';
 import {
@@ -74,6 +75,7 @@ import {
   Scale,
   Archive,
   KeyRound,
+  MessageSquarePlus,
 } from 'lucide-react';
 import appLogo from './assets/logo.png';
 
@@ -701,6 +703,15 @@ function SchedulerApp({
       inactiveClass: 'bg-white text-slate-700 border-slate-200 hover:border-red-300 hover:bg-red-50/60',
       iconColor: 'text-red-600',
     },
+    {
+      index: 7,
+      label: 'Geri Bildirim',
+      sub: 'Öneri & Hata',
+      icon: MessageSquarePlus,
+      activeClass: 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white border-indigo-700 shadow-md shadow-sky-500/20',
+      inactiveClass: 'bg-white text-slate-700 border-slate-200 hover:border-sky-300 hover:bg-sky-50/60',
+      iconColor: 'text-sky-600',
+    },
   ];
 
   const daysInMonth = getDaysInMonth(workspace.settings.year, workspace.settings.month);
@@ -851,7 +862,7 @@ function SchedulerApp({
       {/* Single Unified Colorful Navigation Bar (No Redundant Stacked Boxes) */}
       <div className="bg-white border-b border-slate-200 px-6 py-3 shadow-sm">
         <div className="max-w-[1440px] mx-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
             {steps.map((st) => {
               const isActive = currentStep === st.index;
               const IconComp = st.icon;
@@ -987,6 +998,8 @@ function SchedulerApp({
             onBackToValidation={() => setCurrentStep(5)}
           />
         )}
+
+        {currentStep === 7 && <StepFeedback />}
       </main>
 
       {/* Footer */}
