@@ -45,6 +45,7 @@ function saveLastSentTimestamp(timestamp: number): void {
 
 export const StepFeedback: React.FC = () => {
   const [tur, setTur] = useState<FeedbackType>(FEEDBACK_TYPES[0]);
+  const [adSoyad, setAdSoyad] = useState<string>('');
   const [mesaj, setMesaj] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -91,6 +92,7 @@ export const StepFeedback: React.FC = () => {
 
     const payload = {
       tur,
+      adSoyad: adSoyad.trim(),
       mesaj: trimmedMessage,
       tarayici: navigator.userAgent,
       adres: window.location.href,
@@ -100,46 +102,60 @@ export const StepFeedback: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      let sent = false;
+      // text/plain avoids CORS preflight OPTIONS failure on Google Apps Script while delivering the JSON body in e.postData.contents
+      const response = await fetch(FEEDBACK_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body,
+      });
 
-      try {
-        const response = await fetch(FEEDBACK_ENDPOINT, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body,
-        });
-        if (response.ok || response.type === 'opaque') {
-          sent = true;
+      if (!response.ok) {
+        throw new Error(`Sunucu isteği reddetti (HTTP ${response.status}).`);
+      }
+
+      const responseText = await response.text();
+      if (responseText.trim()) {
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          const json = JSON.parse(responseText);
+          if (json && typeof json === 'object') {
+            parsed = json as Record<string, unknown>;
+          }
+        } catch {
+          // Non-JSON plain text response (e.g. "OK")
         }
-      } catch {
-        // Network/CORS error -> retry with no-cors fallback
+
+        if (parsed) {
+          const failed =
+            parsed.ok === false ||
+            parsed.success === false ||
+            parsed.status === 'error' ||
+            (typeof parsed.error === 'string' && parsed.error.trim().length > 0);
+
+          if (failed) {
+            const detail =
+              (typeof parsed.error === 'string' && parsed.error.trim()) ||
+              (typeof parsed.message === 'string' && parsed.message.trim()) ||
+              'Sunucu tarafında bir hata oluştu.';
+            throw new Error(detail);
+          }
+        }
       }
 
-      if (!sent) {
-        await fetch(FEEDBACK_ENDPOINT, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: {
-            'Content-Type': 'text/plain;charset=utf-8',
-          },
-          body,
-        });
-        sent = true;
-      }
-
-      if (sent) {
-        saveLastSentTimestamp(Date.now());
-        setCooldownSeconds(Math.ceil(COOLDOWN_MS / 1000));
-        setTur(FEEDBACK_TYPES[0]);
-        setMesaj('');
-        setSuccessMessage('Geri bildiriminiz iletildi, teşekkürler.');
-      }
-    } catch {
-      setErrorMessage(
-        'Geri bildirim gönderilemedi. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
-      );
+      saveLastSentTimestamp(Date.now());
+      setCooldownSeconds(Math.ceil(COOLDOWN_MS / 1000));
+      setTur(FEEDBACK_TYPES[0]);
+      setAdSoyad('');
+      setMesaj('');
+      setSuccessMessage('Geri bildiriminiz iletildi, teşekkürler.');
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'Bağlantı veya CORS hatası oluştu. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.';
+      setErrorMessage(`Geri bildirim gönderilemedi: ${detail}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -207,6 +223,28 @@ export const StepFeedback: React.FC = () => {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="feedback-name"
+              className="block text-sm font-bold text-slate-800 mb-1.5"
+            >
+              Ad Soyad{' '}
+              <span className="text-xs font-normal text-slate-400">
+                (İsteğe bağlı)
+              </span>
+            </label>
+            <input
+              id="feedback-name"
+              type="text"
+              value={adSoyad}
+              disabled={isSubmitting}
+              onChange={(e) => setAdSoyad(e.target.value)}
+              placeholder="Adınız ve soyadınız"
+              autoComplete="name"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+            />
           </div>
 
           <div>
