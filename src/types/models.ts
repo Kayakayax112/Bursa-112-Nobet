@@ -347,6 +347,7 @@ export interface MonthlySettings {
   workerDriverName2?: string; // Opsiyonel 2. İşçi Sürücü adı (varsayılan: "İşçi Sürücü 2")
   workerDriverFirstDayShift?: 1 | 2; // İkili 12s modda Sal/Çar Gündüz 12 (09:00-21:00) tutacak işçi sürücü (1 veya 2; varsayılan: 1)
   workerDriverCompleteTo24?: boolean; // Klasik 8s modda sürücülerin 16s nöbetlerini sağlıkçılardan 8s keserek 24s'ye tamamla (varsayılan: true)
+  workerDriverAllowedHolidays?: string[]; // YYYY-MM-DD — İşçi sürücülerin çalışmasına izin verilen resmi tatil/bayram günleri (varsayılan: boş = çalışmaz)
 }
 
 export function getWorkerDriverMode(
@@ -842,40 +843,98 @@ export function isTurkishOfficialHoliday(dateStr: string): boolean {
   return getTurkishOfficialHolidayName(dateStr) !== null;
 }
 
+export interface MonthOfficialHolidayInfo {
+  date: string; // YYYY-MM-DD
+  day: number; // 1..31
+  name: string; // e.g., '1 Ocak Yılbaşı'
+  weekdayName: string; // e.g., 'Cuma'
+  shortDateLabel: string; // e.g., '1 Ocak'
+  isSunday: boolean;
+  isDualWorkerScheduleDay: boolean; // Salı(2), Çarşamba(3), Cuma(5), Cumartesi(6)
+}
+
+export function getTurkishOfficialHolidaysInMonth(
+  year: number,
+  month: number
+): MonthOfficialHolidayInfo[] {
+  const dates = getAllMonthDates(year, month);
+  const result: MonthOfficialHolidayInfo[] = [];
+  for (const dStr of dates) {
+    const name = getTurkishOfficialHolidayName(dStr);
+    if (!name) continue;
+    const { year: y, month: m, day: d } = parseDateStr(dStr);
+    const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
+    result.push({
+      date: dStr,
+      day: d,
+      name,
+      weekdayName: TURKISH_DAYS_LONG[dow],
+      shortDateLabel: `${d} ${TURKISH_MONTHS[m - 1]}`,
+      isSunday: dow === 0,
+      isDualWorkerScheduleDay: dow === 2 || dow === 3 || dow === 5 || dow === 6,
+    });
+  }
+  return result;
+}
+
+export function isWorkerDriverAllowedOnHoliday(
+  dateStr: string,
+  settings?: Pick<MonthlySettings, 'workerDriverAllowedHolidays'>
+): boolean {
+  if (!dateStr || !Array.isArray(settings?.workerDriverAllowedHolidays)) return false;
+  return settings.workerDriverAllowedHolidays.includes(dateStr);
+}
+
 /**
  * Returns true if the "İşçi Sürücü" works on `dateStr` (YYYY-MM-DD):
- * Works 8 hours (09:00–17:00) on every day EXCEPT Sundays (dow === 0) and Turkish official holidays.
+ * Works 8 hours (09:00–17:00) on every day EXCEPT Sundays (dow === 0) and
+ * Turkish official holidays (unless explicitly allowed via `settings.workerDriverAllowedHolidays`).
  */
-export function isWorkerDriverWorkday(dateStr: string): boolean {
+export function isWorkerDriverWorkday(
+  dateStr: string,
+  settings?: Pick<MonthlySettings, 'workerDriverAllowedHolidays'>
+): boolean {
   if (!dateStr) return false;
   const { year, month, day } = parseDateStr(dateStr);
   const dt = new Date(year, month - 1, day, 12, 0, 0);
   const dow = dt.getDay(); // 0 = Pazar
-  return dow !== 0 && !isTurkishOfficialHoliday(dateStr);
+  if (dow === 0) return false;
+  if (isTurkishOfficialHoliday(dateStr)) {
+    return isWorkerDriverAllowedOnHoliday(dateStr, settings);
+  }
+  return true;
 }
 
 export function getWorkerDriverMonthStats(
   year: number,
-  month: number
+  month: number,
+  settings?: Pick<MonthlySettings, 'workerDriverAllowedHolidays'>
 ): {
   totalDays: number;
   workdayCount: number;
   offDayCount: number;
   sundayCount: number;
   holidayOffCount: number;
+  holidayWorkCount: number;
   totalHours: number;
 } {
   const dates = getAllMonthDates(year, month);
   let workdayCount = 0;
   let sundayCount = 0;
   let holidayOffCount = 0;
+  let holidayWorkCount = 0;
   for (const dStr of dates) {
     const { year: y, month: m, day: d } = parseDateStr(dStr);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     if (dow === 0) {
       sundayCount++;
     } else if (isTurkishOfficialHoliday(dStr)) {
-      holidayOffCount++;
+      if (isWorkerDriverAllowedOnHoliday(dStr, settings)) {
+        workdayCount++;
+        holidayWorkCount++;
+      } else {
+        holidayOffCount++;
+      }
     } else {
       workdayCount++;
     }
@@ -886,20 +945,29 @@ export function getWorkerDriverMonthStats(
     offDayCount: dates.length - workdayCount,
     sundayCount,
     holidayOffCount,
+    holidayWorkCount,
     totalHours: workdayCount * 8,
   };
 }
 
 /**
  * Returns true if the dual 12h "İşçi Sürücü" mode works on `dateStr` (YYYY-MM-DD):
- * Strictly Tuesday (2), Wednesday (3), Friday (5), and Saturday (6).
- * Sunday (0), Monday (1), and Thursday (4) are covered by regular SRC drivers (24h).
+ * Strictly Tuesday (2), Wednesday (3), Friday (5), and Saturday (6), excluding Turkish official
+ * holidays unless explicitly allowed via `settings.workerDriverAllowedHolidays`.
+ * Sunday (0), Monday (1), Thursday (4), and disallowed holidays are covered by regular SRC drivers (24h).
  */
-export function isDualWorkerDriverWorkday(dateStr: string): boolean {
+export function isDualWorkerDriverWorkday(
+  dateStr: string,
+  settings?: Pick<MonthlySettings, 'workerDriverAllowedHolidays'>
+): boolean {
   if (!dateStr) return false;
   const { year, month, day } = parseDateStr(dateStr);
   const dow = new Date(year, month - 1, day, 12, 0, 0).getDay(); // 0=Paz, 1=Pzt, 2=Sal, 3=Çar, 4=Per, 5=Cum, 6=Cmt
-  return dow === 2 || dow === 3 || dow === 5 || dow === 6;
+  if (dow !== 2 && dow !== 3 && dow !== 5 && dow !== 6) return false;
+  if (isTurkishOfficialHoliday(dateStr) && !isWorkerDriverAllowedOnHoliday(dateStr, settings)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -907,13 +975,16 @@ export function isDualWorkerDriverWorkday(dateStr: string): boolean {
  * for `dateStr` in `DUAL_12H_MON_TUE_THU_FRI` mode:
  * - On Tuesday & Wednesday: `firstDayShift` works Day 12, the other works Night 12.
  * - On Friday & Saturday: roles swap so nobody ever works the same shift block or 24h continuously.
- * - On Sunday, Monday & Thursday: returns null.
+ * - On Sunday, Monday, Thursday, and disallowed official holidays: returns null.
  */
 export function getDualWorkerDriverShiftPair(
   dateStr: string,
-  settings?: Pick<MonthlySettings, 'workerDriverFirstDayShift'>
+  settings?: Pick<MonthlySettings, 'workerDriverFirstDayShift' | 'workerDriverAllowedHolidays'>
 ): { day12PersonId: string; night12PersonId: string } | null {
   if (!dateStr) return null;
+  if (isTurkishOfficialHoliday(dateStr) && !isWorkerDriverAllowedOnHoliday(dateStr, settings)) {
+    return null;
+  }
   const { year, month, day } = parseDateStr(dateStr);
   const dow = new Date(year, month - 1, day, 12, 0, 0).getDay();
   const firstIsWorker1 = settings?.workerDriverFirstDayShift !== 2;
@@ -934,11 +1005,13 @@ export function getDualWorkerDriverShiftPair(
 export function getDualWorkerDriverMonthStats(
   year: number,
   month: number,
-  settings?: Pick<MonthlySettings, 'workerDriverFirstDayShift'>
+  settings?: Pick<MonthlySettings, 'workerDriverFirstDayShift' | 'workerDriverAllowedHolidays'>
 ): {
   totalDays: number;
   workdayCount: number;
   regularSrcDayCount: number;
+  holidayOffCount: number;
+  holidayWorkCount: number;
   monTueCount: number;
   thuFriCount: number;
   worker1Day12Count: number;
@@ -951,6 +1024,8 @@ export function getDualWorkerDriverMonthStats(
 } {
   const dates = getAllMonthDates(year, month);
   let workdayCount = 0;
+  let holidayOffCount = 0;
+  let holidayWorkCount = 0;
   let monTueCount = 0;
   let thuFriCount = 0;
   let worker1Day12Count = 0;
@@ -959,11 +1034,22 @@ export function getDualWorkerDriverMonthStats(
   let worker2Night12Count = 0;
 
   for (const dStr of dates) {
+    const { year: y, month: m, day: d } = parseDateStr(dStr);
+    const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
+    const isScheduleDay = dow === 2 || dow === 3 || dow === 5 || dow === 6;
+    const isHoliday = isTurkishOfficialHoliday(dStr);
+
+    if (isScheduleDay && isHoliday) {
+      if (isWorkerDriverAllowedOnHoliday(dStr, settings)) {
+        holidayWorkCount++;
+      } else {
+        holidayOffCount++;
+      }
+    }
+
     const pair = getDualWorkerDriverShiftPair(dStr, settings);
     if (!pair) continue;
     workdayCount++;
-    const { year: y, month: m, day: d } = parseDateStr(dStr);
-    const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     if (dow === 2 || dow === 3) monTueCount++;
     else thuFriCount++;
 
@@ -981,6 +1067,8 @@ export function getDualWorkerDriverMonthStats(
     totalDays: dates.length,
     workdayCount,
     regularSrcDayCount: dates.length - workdayCount,
+    holidayOffCount,
+    holidayWorkCount,
     monTueCount,
     thuFriCount,
     worker1Day12Count,

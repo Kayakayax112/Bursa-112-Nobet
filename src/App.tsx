@@ -113,6 +113,15 @@ function loadWorkspaceFromStorage(): StationWorkspaceData {
                 ? parsed.settings.workerDriverName2.trim()
                 : undefined,
             workerDriverFirstDayShift: parsed.settings.workerDriverFirstDayShift === 2 ? 2 : 1,
+            workerDriverAllowedHolidays: Array.isArray(parsed.settings.workerDriverAllowedHolidays)
+              ? Array.from(
+                  new Set(
+                    parsed.settings.workerDriverAllowedHolidays
+                      .filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()))
+                      .map((d) => d.trim())
+                  )
+                )
+              : [],
           },
           personnel: parsed.personnel.map((p) =>
             sanitizePersonSupportFlags(

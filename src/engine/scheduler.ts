@@ -199,7 +199,7 @@ function buildPrecomputedMeta(
       if (idx < 1 || idx > daysInMonth) continue;
       const adaptForWorkerDriver =
         isClassicWorkerDriverMode(data.settings) &&
-        isWorkerDriverWorkday(fsrc.date) &&
+        isWorkerDriverWorkday(fsrc.date, data.settings) &&
         fsrc.hours === 24;
       fixedSrcDays.set(idx, {
         hours: adaptForWorkerDriver ? 16 : fsrc.hours,
@@ -1123,7 +1123,7 @@ function scoreDailyCandidate(
   // when support IS required, spread fairly across volunteers with a +1 notch edge for supportPriority)
   const dateStrToday = makeDateStr(data.settings.year, data.settings.month, dayIndex);
   const isWorkerDayToday =
-    isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStrToday);
+    isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStrToday, data.settings);
   for (const s of allSegs) {
     if (s.isSupport) {
       const supPerson = metaMap.get(s.personId)?.person;
@@ -1857,7 +1857,7 @@ function generateSrcCandidatesForDay(
   // Classic İşçi Sürücü mode: on non-Sunday, non-holiday workdays, İşçi Sürücü works 09:00–17:00 (8h)
   // and SRC pool (or driver-support) covers the remaining 16 hours (17:00–09:00).
   const isWorkerDay =
-    isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStr);
+    isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStr, data.settings);
 
   if (isWorkerDay) {
     const workerSeg: AssignmentSegment = {
@@ -2357,7 +2357,7 @@ function repairScheduleToMeetRequiredHours(
     const isDualMode = isDualWorkerDriverMode(data.settings);
     const workerTotalHours = isDualMode
       ? getDualWorkerDriverMonthStats(year, month, data.settings).totalHours
-      : getWorkerDriverMonthStats(year, month).totalHours;
+      : getWorkerDriverMonthStats(year, month, data.settings).totalHours;
     const initialSums = computeMonthlySummaries(working, data);
     const srcSums = initialSums.filter((s) => s.primaryPool === 'SRC');
     const totalAvailableSrcHours = daysInMonth * 24 - workerTotalHours;
@@ -3747,7 +3747,7 @@ function applyWorkerDriverOptimization(
 
   // Returns standalone (non-upgraded) 16h SRC night segment on a worker-driver workday, if any
   const getStandalone16hSrcNightSeg = (day: DailyAssignment): AssignmentSegment | null => {
-    if (!isWorkerDriverWorkday(day.date)) return null;
+    if (!isWorkerDriverWorkday(day.date, data.settings)) return null;
     if (day.src.length !== 2) return null;
     const hasWd = day.src.some((s) => isWorkerDriverId(s.personId) && s.hours === 8);
     if (!hasWd) return null;
@@ -3816,7 +3816,7 @@ function applyWorkerDriverOptimization(
     currentTrimsMap?: Map<string, number>
   ): { cand: DailyAssignment[]; trimmedHealthId: string } | null => {
     const day = base[dayIdx];
-    if (!isWorkerDriverWorkday(day.date)) return null;
+    if (!isWorkerDriverWorkday(day.date, data.settings)) return null;
     if (day.es.length !== 1 || day.es[0].hours !== 24) return null;
     if (day.ysp.length !== 1 || day.ysp[0].hours !== 24) return null;
     const nightSrc = getStandalone16hSrcNightSeg(day);
@@ -3929,7 +3929,7 @@ function applyWorkerDriverOptimization(
     dayIdx: number
   ): { cand: DailyAssignment[]; driverId: string; restoredHealthId: string } | null => {
     const day = base[dayIdx];
-    if (!isWorkerDriverWorkday(day.date)) return null;
+    if (!isWorkerDriverWorkday(day.date, data.settings)) return null;
 
     for (const slot of ['ysp', 'es'] as const) {
       const segs = day[slot];

@@ -539,7 +539,7 @@ export function isDriver24hCompletionSegment(
   if ((seg.role !== 'YSP' && seg.role !== 'ES') || seg.hours !== 8 || seg.startTime !== '09:00') {
     return false;
   }
-  if (!isWorkerDriverWorkday(day.date)) return false;
+  if (!isWorkerDriverWorkday(day.date, data.settings)) return false;
   if (seg.role === 'ES') {
     const p = data.personnel.find((x) => x.id === seg.personId);
     if (!p || !canTitleBeES(p.title)) return false;
@@ -562,7 +562,7 @@ export function isUserFixedSegmentOnDate(
 ): boolean {
   if (seg.role === 'SRC') {
     const adaptWorker =
-      isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStr);
+      isClassicWorkerDriverMode(data.settings) && isWorkerDriverWorkday(dateStr, data.settings);
     return data.fixedSRC.some((f) => {
       if (f.personId !== seg.personId || f.date !== dateStr) return false;
       const effHours = adaptWorker && f.hours === 24 ? 16 : f.hours;
@@ -686,7 +686,7 @@ export function validateEligibility(
             pair && pair.night12PersonId === seg.personId && seg.hours === 12 && seg.startTime === '21:00';
           if (!pair || (!expectedDay && !expectedNight)) {
             const expectedText = !pair
-              ? 'bu günde çalışamaz (Perşembe, Pazar ve Pazartesi kadrolu sürücülerindir)'
+              ? 'bu günde çalışamaz (Perşembe, Pazar, Pazartesi ve izin verilmeyen resmi tatiller kadrolu sürücülerindir)'
               : pair.day12PersonId === seg.personId
               ? 'yalnızca 09:00–21:00 (Gündüz 12 saat) çalışabilir'
               : 'yalnızca 21:00–09:00 (Gece 12 saat) çalışabilir';
@@ -703,7 +703,7 @@ export function validateEligibility(
         } else if (
           !classicWorkerEnabled ||
           seg.personId !== WORKER_DRIVER_ID ||
-          !isWorkerDriverWorkday(day.date) ||
+          !isWorkerDriverWorkday(day.date, data.settings) ||
           seg.hours !== 8 ||
           seg.startTime !== '09:00'
         ) {
@@ -714,7 +714,7 @@ export function validateEligibility(
             person: wName,
             date: day.date,
             role: 'SRC',
-            message: `${formatDateTR(day.date)} tarihinde ${wName} yalnızca Pazar ve resmi tatiller hariç 09:00–17:00 (8 saat) çalışabilir.`,
+            message: `${formatDateTR(day.date)} tarihinde ${wName} yalnızca Pazar ve izin verilmeyen resmi tatiller hariç 09:00–17:00 (8 saat) çalışabilir.`,
           });
         }
         continue;
@@ -792,7 +792,7 @@ export function validateRoleAssignments(
     checkRoleCoverage(day.src, 'SRC');
 
     if (isClassicWorkerDriverMode(data.settings)) {
-      const isWorkday = isWorkerDriverWorkday(day.date);
+      const isWorkday = isWorkerDriverWorkday(day.date, data.settings);
       const hasWorkerSeg = day.src.some(
         (s) => s.personId === WORKER_DRIVER_ID && s.hours === 8 && s.startTime === '09:00'
       );
@@ -1239,7 +1239,7 @@ export function validateFixedAssignments(
 
     const workerDayAdapt =
       isClassicWorkerDriverMode(data.settings) &&
-      isWorkerDriverWorkday(fixed.date) &&
+      isWorkerDriverWorkday(fixed.date, data.settings) &&
       fixed.hours === 24;
 
     const matched = workerDayAdapt
@@ -1708,7 +1708,7 @@ export function validateMinimumRequiredHours(
     const isDualMode = isDualWorkerDriverMode(data.settings);
     const workerTotalHours = isDualMode
       ? getDualWorkerDriverMonthStats(year, month, data.settings).totalHours
-      : getWorkerDriverMonthStats(year, month).totalHours;
+      : getWorkerDriverMonthStats(year, month, data.settings).totalHours;
     const completeTo24 = isWorkerDriverCompleteTo24Enabled(data.settings);
     if (completeTo24) {
       const totalRegularStationHours = monthDates.length * 72 - workerTotalHours;
@@ -1889,7 +1889,7 @@ export function checkStrictEligibility(
       }
       return {
         eligible: false,
-        reason: 'İkili 12s İşçi Sürücü modunda yalnızca Sal/Çar/Cum/Cmt günlerinde kendilerine atanan 12s gündüz/gece görevinde çalışırlar.',
+        reason: 'İkili 12s İşçi Sürücü modunda yalnızca izin verilen Sal/Çar/Cum/Cmt günlerinde kendilerine atanan 12s gündüz/gece görevinde çalışırlar (izin verilmeyen resmi tatillerde çalışamazlar).',
       };
     }
     if (
@@ -1898,14 +1898,14 @@ export function checkStrictEligibility(
       seg.role === 'SRC' &&
       seg.hours === 8 &&
       seg.startTime === '09:00' &&
-      isWorkerDriverWorkday(dateStr)
+      isWorkerDriverWorkday(dateStr, data.settings)
     ) {
       const issues = requireAllMinimumHours
         ? runFinalValidator(assignments, data, maxAllowedExtraSplits)
         : validateCoreScheduleRules(assignments, data);
       return issues.length > 0 ? { eligible: false, reason: issues[0].message } : { eligible: true };
     }
-    return { eligible: false, reason: 'İşçi Sürücü yalnızca Pazar ve resmi tatil dışı 09:00–17:00 SRC görevinde çalışır.' };
+    return { eligible: false, reason: 'İşçi Sürücü yalnızca Pazar ve izin verilmeyen resmi tatil dışı 09:00–17:00 SRC görevinde çalışır.' };
   }
   const person = data.personnel.find((p) => p.id === seg.personId);
   if (!person) {
@@ -2177,7 +2177,7 @@ export function validatePreGenerationInputs(data: StationWorkspaceData): Validat
       });
     }
 
-    if (isDualWorkerDriverMode(data.settings) && isDualWorkerDriverWorkday(fsrc.date)) {
+    if (isDualWorkerDriverMode(data.settings) && isDualWorkerDriverWorkday(fsrc.date, data.settings)) {
       issues.push({
         ruleId: 'FIXED_SRC_ON_WORKER_DRIVER_DAY',
         severity: 'ERROR',
@@ -2344,7 +2344,7 @@ export function validatePreGenerationInputs(data: StationWorkspaceData): Validat
       if (f.personId !== p.id || f.date !== wm.date) return false;
       const adaptWorker =
         isClassicWorkerDriverMode(data.settings) &&
-        isWorkerDriverWorkday(f.date) &&
+        isWorkerDriverWorkday(f.date, data.settings) &&
         f.hours === 24;
       return doIntraDayShiftsOverlap(
         { hours: wm.hours, startTime: wm.startTime },
@@ -2400,13 +2400,13 @@ export function validatePreGenerationInputs(data: StationWorkspaceData): Validat
             {
               hours:
                 isClassicWorkerDriverMode(data.settings) &&
-                isWorkerDriverWorkday(f.date) &&
+                isWorkerDriverWorkday(f.date, data.settings) &&
                 f.hours === 24
                   ? 16
                   : f.hours,
               startTime:
                 isClassicWorkerDriverMode(data.settings) &&
-                isWorkerDriverWorkday(f.date) &&
+                isWorkerDriverWorkday(f.date, data.settings) &&
                 f.hours === 24
                   ? '17:00'
                   : f.startTime,
@@ -2537,7 +2537,7 @@ export function validatePreGenerationInputs(data: StationWorkspaceData): Validat
       const dIdx = getDayIndexRelative(fsrc.date, year, month);
       const adaptWorker =
         isClassicWorkerDriverMode(data.settings) &&
-        isWorkerDriverWorkday(fsrc.date) &&
+        isWorkerDriverWorkday(fsrc.date, data.settings) &&
         fsrc.hours === 24;
       addMandatoryItem(dIdx, {
         date: fsrc.date,

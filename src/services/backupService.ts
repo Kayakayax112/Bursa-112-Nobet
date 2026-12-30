@@ -607,6 +607,15 @@ export function validateBackupContent(rawContent: string): ValidationResult {
           ? settings.workerDriverName2.trim()
           : undefined,
       workerDriverFirstDayShift: settings.workerDriverFirstDayShift === 2 ? 2 : 1,
+      workerDriverAllowedHolidays: Array.isArray(settings.workerDriverAllowedHolidays)
+        ? Array.from(
+            new Set(
+              settings.workerDriverAllowedHolidays
+                .filter((d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()))
+                .map((d: string) => d.trim())
+            )
+          )
+        : [],
     },
     personnel: validPersonnel,
     previousDuties,
