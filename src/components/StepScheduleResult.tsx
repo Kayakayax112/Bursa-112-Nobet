@@ -437,8 +437,8 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
     const seg2 = d2[k2][swapSlot2.segIndex];
     if (!seg1 || !seg2) return;
 
-    const p1Name = personMap.get(seg1.personId)?.name || seg1.personId;
-    const p2Name = personMap.get(seg2.personId)?.name || seg2.personId;
+    const p1Name = resolvePersonName(seg1.personId);
+    const p2Name = resolvePersonName(seg2.personId);
 
     // Swap personIds between the two selected shifts
     const tempPersonId = seg1.personId;
@@ -454,6 +454,33 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
     );
     setSwapSlot1(null);
     setSwapSlot2(null);
+  };
+
+  const handleSwapDualWorkerDriversOnDay = (dateStr: string) => {
+    const next = cloneAssignments(result.assignments);
+    const day = next.find((d) => d.date === dateStr);
+    if (!day) return;
+    const day12Seg = day.src.find(
+      (s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '09:00'
+    );
+    const night12Seg = day.src.find(
+      (s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '21:00'
+    );
+    if (!day12Seg || !night12Seg || day12Seg.personId === night12Seg.personId) return;
+
+    const oldDayName = resolvePersonName(day12Seg.personId);
+    const oldNightName = resolvePersonName(night12Seg.personId);
+
+    const tempPersonId = day12Seg.personId;
+    day12Seg.personId = night12Seg.personId;
+    night12Seg.personId = tempPersonId;
+
+    recomputeDaySplitFlags(day);
+
+    commitManualAssignments(
+      next,
+      `İşçi Sürücüler Değiştirildi (${day.dayOfMonth} ${monthNameTR}): Gündüz ${oldNightName} ⇄ Gece ${oldDayName}`
+    );
   };
 
   const handleDeleteShift = (ref: SelectedShiftRef) => {
@@ -795,6 +822,23 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
             </div>
           );
         })}
+
+        {/* Quick 1-Click Swap Button for Dual 12h Worker Drivers */}
+        {onManualUpdateAssignments &&
+          roleTheme === 'SRC' &&
+          segs.length === 2 &&
+          segs.some((s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '09:00') &&
+          segs.some((s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '21:00') && (
+            <button
+              type="button"
+              onClick={() => handleSwapDualWorkerDriversOnDay(dateStr)}
+              className="w-full py-1.5 px-2.5 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-[11px] font-extrabold text-amber-950 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-xs"
+              title="Bu gündeki işçi sürücülerin gündüz (09:00–21:00) ve gece (21:00–09:00) vardiyalarını kendi aralarında değiştir"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-amber-700" />
+              <span>İşçileri Değiştir (Gündüz ⇄ Gece)</span>
+            </button>
+          )}
 
         {/* Add Shift Button per Cell */}
         {onManualUpdateAssignments && segs.length < 2 && (
@@ -1731,18 +1775,18 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300">
                     1. Nöbet:{' '}
                     {swapSlot1
-                      ? `${swapSlot1.dayOfMonth} ${monthNameTR} (${swapSlot1.role}) — ${
-                          personMap.get(swapSlot1.personId)?.name || swapSlot1.personId
-                        } (${swapSlot1.hours}s)`
+                      ? `${swapSlot1.dayOfMonth} ${monthNameTR} (${swapSlot1.role}) — ${resolvePersonName(
+                          swapSlot1.personId
+                        )} (${swapSlot1.hours}s)`
                       : 'Tablodan 1. nöbeti seçin'}
                   </span>
                   <span>⇄</span>
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300">
                     2. Nöbet:{' '}
                     {swapSlot2
-                      ? `${swapSlot2.dayOfMonth} ${monthNameTR} (${swapSlot2.role}) — ${
-                          personMap.get(swapSlot2.personId)?.name || swapSlot2.personId
-                        } (${swapSlot2.hours}s)`
+                      ? `${swapSlot2.dayOfMonth} ${monthNameTR} (${swapSlot2.role}) — ${resolvePersonName(
+                          swapSlot2.personId
+                        )} (${swapSlot2.hours}s)`
                       : 'Tablodan 2. nöbeti seçin'}
                   </span>
                 </div>
@@ -1785,7 +1829,7 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
                         <p className="text-xs font-bold text-indigo-800">
                           {editingShift.dayOfMonth} {monthNameTR} {year} · Görev:{' '}
                           {editingShift.role === 'ES' ? 'E.S.' : editingShift.role} · Mevcut:{' '}
-                          {personMap.get(editingShift.personId)?.name || editingShift.personId} ({editingShift.hours} Saat)
+                          {resolvePersonName(editingShift.personId)} ({editingShift.hours} Saat)
                         </p>
                       </div>
                     </div>

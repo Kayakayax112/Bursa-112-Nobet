@@ -680,16 +680,14 @@ export function validateEligibility(
         const wName = getWorkerDriverDisplayNameById(seg.personId, data.settings);
         if (dualWorkerEnabled) {
           const pair = getDualWorkerDriverShiftPair(day.date, data.settings);
-          const expectedDay =
-            pair && pair.day12PersonId === seg.personId && seg.hours === 12 && seg.startTime === '09:00';
-          const expectedNight =
-            pair && pair.night12PersonId === seg.personId && seg.hours === 12 && seg.startTime === '21:00';
-          if (!pair || (!expectedDay && !expectedNight)) {
+          const isValidSlot =
+            Boolean(pair) &&
+            seg.hours === 12 &&
+            (seg.startTime === '09:00' || seg.startTime === '21:00');
+          if (!isValidSlot) {
             const expectedText = !pair
               ? 'bu günde çalışamaz (Perşembe, Pazar, Pazartesi ve izin verilmeyen resmi tatiller kadrolu sürücülerindir)'
-              : pair.day12PersonId === seg.personId
-              ? 'yalnızca 09:00–21:00 (Gündüz 12 saat) çalışabilir'
-              : 'yalnızca 21:00–09:00 (Gece 12 saat) çalışabilir';
+              : 'yalnızca 09:00–21:00 (Gündüz 12 saat) veya 21:00–09:00 (Gece 12 saat) çalışabilir';
             issues.push({
               ruleId: 'WORKER_DRIVER_SCHEDULE_RULE',
               severity: 'ERROR',
@@ -772,6 +770,10 @@ export function validateRoleAssignments(
     });
   }
 
+  const dayByIndex = new Map<number, DailyAssignment>(
+    assignments.map((d) => [getDayIndexRelative(d.date, year, month), d])
+  );
+
   for (const day of assignments) {
     const dayIndex = getDayIndexRelative(day.date, year, month);
     const checkRoleCoverage = (segs: AssignmentSegment[], roleName: 'ES' | 'YSP' | 'SRC') => {
@@ -808,31 +810,62 @@ export function validateRoleAssignments(
     } else if (isDualWorkerDriverMode(data.settings)) {
       const pair = getDualWorkerDriverShiftPair(day.date, data.settings);
       if (pair) {
-        const hasDay12 = day.src.some(
-          (s) => s.personId === pair.day12PersonId && s.hours === 12 && s.startTime === '09:00'
+        const day12Seg = day.src.find(
+          (s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '09:00'
         );
-        const hasNight12 = day.src.some(
-          (s) => s.personId === pair.night12PersonId && s.hours === 12 && s.startTime === '21:00'
+        const night12Seg = day.src.find(
+          (s) => isWorkerDriverId(s.personId) && s.hours === 12 && s.startTime === '21:00'
         );
-        if (!hasDay12) {
-          const dayName = getWorkerDriverDisplayNameById(pair.day12PersonId, data.settings);
+        if (!day12Seg) {
           issues.push({
             ruleId: 'WORKER_DRIVER_MISSING_WORKDAY',
             severity: 'ERROR',
             date: day.date,
             role: 'SRC',
-            message: `${formatDateTR(day.date)} tarihinde ${dayName} 09:00–21:00 (Gündüz 12 saat) görevinde yer almalıdır.`,
+            message: `${formatDateTR(day.date)} tarihinde 09:00–21:00 (Gündüz 12 saat) görevinde bir işçi sürücü yer almalıdır.`,
           });
         }
-        if (!hasNight12) {
-          const nightName = getWorkerDriverDisplayNameById(pair.night12PersonId, data.settings);
+        if (!night12Seg) {
           issues.push({
             ruleId: 'WORKER_DRIVER_MISSING_WORKDAY',
             severity: 'ERROR',
             date: day.date,
             role: 'SRC',
-            message: `${formatDateTR(day.date)} tarihinde ${nightName} 21:00–09:00 (Gece 12 saat) görevinde yer almalıdır.`,
+            message: `${formatDateTR(day.date)} tarihinde 21:00–09:00 (Gece 12 saat) görevinde bir işçi sürücü yer almalıdır.`,
           });
+        }
+        if (day12Seg && night12Seg && day12Seg.personId === night12Seg.personId) {
+          const wName = getWorkerDriverDisplayNameById(day12Seg.personId, data.settings);
+          issues.push({
+            ruleId: 'WORKER_DRIVER_CONTINUOUS_24H',
+            severity: 'ERROR',
+            personId: day12Seg.personId,
+            person: wName,
+            date: day.date,
+            role: 'SRC',
+            message: `${formatDateTR(day.date)} tarihinde ${wName} aynı gün hem Gündüz 12 hem Gece 12 (kesintisiz 24 saat) çalışamaz.`,
+          });
+        }
+        if (day12Seg) {
+          const prevDay = dayByIndex.get(dayIndex - 1);
+          const workedPrevNight12 = prevDay?.src.some(
+            (s) =>
+              s.personId === day12Seg.personId &&
+              s.hours === 12 &&
+              s.startTime === '21:00'
+          );
+          if (workedPrevNight12 && prevDay) {
+            const wName = getWorkerDriverDisplayNameById(day12Seg.personId, data.settings);
+            issues.push({
+              ruleId: 'WORKER_DRIVER_CONTINUOUS_24H',
+              severity: 'ERROR',
+              personId: day12Seg.personId,
+              person: wName,
+              date: day.date,
+              role: 'SRC',
+              message: `${wName}: ${formatDateTR(prevDay.date)} Gece 12 (21:00–09:00) nöbetinin ardından ${formatDateTR(day.date)} Gündüz 12 (09:00–21:00) çalışamaz (kesintisiz 24 saat yasaktır).`,
+            });
+          }
         }
       }
     }
@@ -854,7 +887,9 @@ export function validateRoleAssignments(
             { startHour: b.startHour, endHour: b.endHour, personId: b.seg.personId }
           )
         ) {
-          const pName = personMap.get(a.seg.personId)?.name || a.seg.personId;
+          const pName = isWorkerDriverId(a.seg.personId)
+            ? getWorkerDriverDisplayNameById(a.seg.personId, data.settings)
+            : personMap.get(a.seg.personId)?.name || a.seg.personId;
           issues.push({
             ruleId: 'SAME_TIME_DUAL_ROLE',
             severity: 'ERROR',
@@ -1876,11 +1911,10 @@ export function checkStrictEligibility(
     if (isDualWorkerDriverMode(data.settings)) {
       const pair = getDualWorkerDriverShiftPair(dateStr, data.settings);
       const isValidPair =
-        pair &&
+        Boolean(pair) &&
         seg.role === 'SRC' &&
         seg.hours === 12 &&
-        ((pair.day12PersonId === seg.personId && seg.startTime === '09:00') ||
-          (pair.night12PersonId === seg.personId && seg.startTime === '21:00'));
+        (seg.startTime === '09:00' || seg.startTime === '21:00');
       if (isValidPair) {
         const issues = requireAllMinimumHours
           ? runFinalValidator(assignments, data, maxAllowedExtraSplits)
@@ -1889,7 +1923,7 @@ export function checkStrictEligibility(
       }
       return {
         eligible: false,
-        reason: 'İkili 12s İşçi Sürücü modunda yalnızca izin verilen Sal/Çar/Cum/Cmt günlerinde kendilerine atanan 12s gündüz/gece görevinde çalışırlar (izin verilmeyen resmi tatillerde çalışamazlar).',
+        reason: 'İkili 12s İşçi Sürücü modunda yalnızca izin verilen Sal/Çar/Cum/Cmt günlerinde 12s gündüz/gece görevinde çalışırlar (izin verilmeyen resmi tatillerde çalışamazlar ve kesintisiz 24s tutamazlar).',
       };
     }
     if (
