@@ -20,6 +20,7 @@ import {
   StationWorkspaceData,
   Training,
   ValidationIssue,
+  WeekendBalanceResult,
   WorkModel,
 } from './types/models';
 import { DEFAULT_WORKSPACE_DATA } from './data/defaultData';
@@ -30,6 +31,7 @@ import {
 } from './engine/ruleEngine';
 import {
   balanceScheduleOvertime,
+  balanceScheduleWeekends,
   buildScheduleAlternative,
   generateMonthlyScheduleWithAlternatives,
   generateMoreScheduleAlternatives,
@@ -44,8 +46,14 @@ import { StepPreferencesAndModels } from './components/StepPreferencesAndModels'
 import { StepValidationAndGenerate } from './components/StepValidationAndGenerate';
 import { StepScheduleResult } from './components/StepScheduleResult';
 import { StepFeedback } from './components/StepFeedback';
+import { UpdatesModal } from './components/UpdatesModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { LicenseGate, LicenseGateMode } from './components/LicenseGate';
+import {
+  getNewUpdatesCount,
+  hasUnreadUpdates,
+  markLatestUpdateAsRead,
+} from './data/appUpdates';
 import {
   BackupPackage,
   loadScheduleFromStorage,
@@ -76,6 +84,9 @@ import {
   Archive,
   KeyRound,
   MessageSquarePlus,
+  Undo2,
+  Redo2,
+  CalendarRange,
 } from 'lucide-react';
 import appLogo from './assets/logo.png';
 
@@ -264,8 +275,69 @@ function SchedulerApp({
   );
   const [overtimeBalanceFeedback, setOvertimeBalanceFeedback] =
     useState<OvertimeBalanceResult | null>(() => initialScheduleState.overtimeBalanceFeedback);
+  const [weekendBalanceFeedback, setWeekendBalanceFeedback] =
+    useState<WeekendBalanceResult | null>(null);
+  interface ScheduleHistorySnapshot {
+    label: string;
+    scheduleResult: ScheduleResult | null;
+    baseScheduleResult: ScheduleResult | null;
+    overtimeBalanceFeedback: OvertimeBalanceResult | null;
+    weekendBalanceFeedback: WeekendBalanceResult | null;
+    activeAlternativeIndex: number;
+  }
+  const [undoStack, setUndoStack] = useState<ScheduleHistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<ScheduleHistorySnapshot[]>([]);
+  const [isUpdatesModalOpen, setIsUpdatesModalOpen] = useState<boolean>(() =>
+    hasUnreadUpdates()
+  );
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [quickExporting, setQuickExporting] = useState<'NONE' | 'PDF' | 'EXCEL'>('NONE');
+
+  const createCurrentSnapshot = (label: string): ScheduleHistorySnapshot => ({
+    label,
+    scheduleResult,
+    baseScheduleResult,
+    overtimeBalanceFeedback,
+    weekendBalanceFeedback,
+    activeAlternativeIndex,
+  });
+
+  const pushUndoSnapshot = (label: string) => {
+    const snap = createCurrentSnapshot(label);
+    setUndoStack((prev) => [...prev.slice(-29), snap]);
+    setRedoStack([]);
+  };
+
+  const applyHistorySnapshot = (snap: ScheduleHistorySnapshot) => {
+    setScheduleResult(snap.scheduleResult);
+    setBaseScheduleResult(snap.baseScheduleResult);
+    setOvertimeBalanceFeedback(snap.overtimeBalanceFeedback);
+    setWeekendBalanceFeedback(snap.weekendBalanceFeedback);
+    setActiveAlternativeIndex(snap.activeAlternativeIndex);
+  };
+
+  const handleUndoSchedule = () => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    const current = createCurrentSnapshot(previous.label);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev.slice(-29), current]);
+    applyHistorySnapshot(previous);
+  };
+
+  const handleRedoSchedule = () => {
+    if (redoStack.length === 0) return;
+    const nextSnap = redoStack[redoStack.length - 1];
+    const current = createCurrentSnapshot(nextSnap.label);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev.slice(-29), current]);
+    applyHistorySnapshot(nextSnap);
+  };
+
+  const handleMarkUpdatesRead = () => {
+    markLatestUpdateAsRead();
+    setIsUpdatesModalOpen(false);
+  };
 
   // Persist workspace to localStorage whenever it changes
   useEffect(() => {
@@ -333,6 +405,9 @@ function SchedulerApp({
     setActiveAlternativeIndex(0);
     setAlternativeStatusMsg(null);
     setOvertimeBalanceFeedback(nextFeedback);
+    setWeekendBalanceFeedback(null);
+    setUndoStack([]);
+    setRedoStack([]);
     setValidationIssues([]);
     setGenerationFailedIssues([]);
     setHasCheckedRules(Boolean(nextSchedule && nextSchedule.success));
@@ -430,6 +505,9 @@ function SchedulerApp({
     setScheduleAlternatives([]);
     setActiveAlternativeIndex(0);
     setAlternativeStatusMsg(null);
+    setWeekendBalanceFeedback(null);
+    setUndoStack([]);
+    setRedoStack([]);
   };
 
   const handleLoadDefaultSample = () => {
@@ -439,6 +517,9 @@ function SchedulerApp({
     setScheduleAlternatives([]);
     setActiveAlternativeIndex(0);
     setAlternativeStatusMsg(null);
+    setWeekendBalanceFeedback(null);
+    setUndoStack([]);
+    setRedoStack([]);
   };
 
   const handleRunRuleCheck = () => {
@@ -458,9 +539,13 @@ function SchedulerApp({
       return;
     }
 
+    if (scheduleResult?.success) {
+      pushUndoSnapshot('Yeni Nöbet Listesi Oluştur');
+    }
     setHasCheckedRules(true);
     setValidationIssues([]);
     setOvertimeBalanceFeedback(null);
+    setWeekendBalanceFeedback(null);
     setAlternativeStatusMsg(null);
 
     const { primary: res, alternatives } = generateMonthlyScheduleWithAlternatives(workspace, {
@@ -491,11 +576,14 @@ function SchedulerApp({
 
   const handleSelectAlternative = (index: number) => {
     if (index < 0 || index >= scheduleAlternatives.length) return;
+    if (index === activeAlternativeIndex) return;
+    pushUndoSnapshot(`Kombinasyon ${activeAlternativeIndex + 1} → ${index + 1}`);
     const chosen = scheduleAlternatives[index];
     setActiveAlternativeIndex(index);
     setScheduleResult(chosen.result);
     setBaseScheduleResult(chosen.result);
     setOvertimeBalanceFeedback(null);
+    setWeekendBalanceFeedback(null);
     setAlternativeStatusMsg(null);
   };
 
@@ -511,6 +599,7 @@ function SchedulerApp({
             : [buildScheduleAlternative(scheduleResult, 1, scheduleResult.assignments)];
         const added = generateMoreScheduleAlternatives(workspace, currentList, 2);
         if (added.length > 0) {
+          pushUndoSnapshot('Yeni Alternatif Kombinasyon');
           const merged = [...currentList, ...added];
           const firstNewIdx = currentList.length;
           setScheduleAlternatives(merged);
@@ -518,6 +607,7 @@ function SchedulerApp({
           setScheduleResult(merged[firstNewIdx].result);
           setBaseScheduleResult(merged[firstNewIdx].result);
           setOvertimeBalanceFeedback(null);
+          setWeekendBalanceFeedback(null);
           setAlternativeStatusMsg(
             `${added.length} yeni farklı geçerli kombinasyon eklendi (Toplam: ${merged.length}).`
           );
@@ -538,6 +628,9 @@ function SchedulerApp({
   ) => {
     const sourceSchedule = baseScheduleResult?.success ? baseScheduleResult : scheduleResult;
     if (!sourceSchedule || !sourceSchedule.success) return;
+    pushUndoSnapshot(
+      maxSplits === 0 ? 'Eşit Dağıt — Bölmeden' : `Eşit Dağıt — ${maxSplits}× 12+12`
+    );
     const balanceRes = balanceScheduleOvertime(
       sourceSchedule,
       workspace,
@@ -545,8 +638,20 @@ function SchedulerApp({
       preferredSplitPersonIds
     );
     setOvertimeBalanceFeedback(balanceRes);
+    setWeekendBalanceFeedback(null);
     if (balanceRes.isValid && !balanceRes.rolledBack) {
       setScheduleResult(balanceRes.scheduleResult);
+    }
+    setCurrentStep(6);
+  };
+
+  const handleBalanceWeekends = () => {
+    if (!scheduleResult || !scheduleResult.success) return;
+    pushUndoSnapshot('Haftasonunu Eşit Dağıt');
+    const res = balanceScheduleWeekends(scheduleResult, workspace);
+    setWeekendBalanceFeedback(res);
+    if (res.isValid && res.applied) {
+      setScheduleResult(res.scheduleResult);
     }
     setCurrentStep(6);
   };
@@ -562,9 +667,11 @@ function SchedulerApp({
     setWorkspace(nextWorkspace);
     const sourceSchedule = baseScheduleResult?.success ? baseScheduleResult : scheduleResult;
     if (sourceSchedule && sourceSchedule.success) {
+      pushUndoSnapshot('Fazla Mesai Eşitleme Kapsamı');
       const currentSplits: OvertimeSplitCap = overtimeBalanceFeedback?.maxAllowedSplits ?? 0;
       const balanceRes = balanceScheduleOvertime(sourceSchedule, nextWorkspace, currentSplits);
       setOvertimeBalanceFeedback(balanceRes);
+      setWeekendBalanceFeedback(null);
       if (balanceRes.isValid && !balanceRes.rolledBack) {
         setScheduleResult(balanceRes.scheduleResult);
       }
@@ -573,6 +680,7 @@ function SchedulerApp({
 
   const handleManualUpdateAssignments = (nextAssignments: DailyAssignment[]) => {
     if (!scheduleResult) return;
+    pushUndoSnapshot('Manuel Liste Değişikliği');
     const nextSummaries = computeMonthlySummaries(nextAssignments, workspace);
     const nextIssues = runFinalValidator(nextAssignments, workspace);
     const totalSupportShifts = nextAssignments.reduce(
@@ -597,6 +705,7 @@ function SchedulerApp({
     };
     setScheduleResult(updated);
     setBaseScheduleResult(updated);
+    setWeekendBalanceFeedback(null);
     setScheduleAlternatives((prev) => {
       if (prev.length === 0 || activeAlternativeIndex < 0 || activeAlternativeIndex >= prev.length) {
         return prev;
@@ -714,8 +823,11 @@ function SchedulerApp({
     },
     {
       index: 7,
-      label: 'Geri Bildirim',
-      sub: 'Öneri & Hata',
+      label: 'Güncelleme ve Geri Bildirim',
+      sub:
+        getNewUpdatesCount() > 0
+          ? `${getNewUpdatesCount()} Yeni Güncelleme`
+          : 'Yenilikler & Form',
       icon: MessageSquarePlus,
       activeClass: 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white border-indigo-700 shadow-md shadow-sky-500/20',
       inactiveClass: 'bg-white text-slate-700 border-slate-200 hover:border-sky-300 hover:bg-sky-50/60',
@@ -843,6 +955,43 @@ function SchedulerApp({
                 >
                   <Scale className="w-3.5 h-3.5" />
                   Eşit Dağıt — 2× 12+12
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBalanceWeekends}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 rounded-xl shadow-md border border-amber-400/30 transition-all cursor-pointer whitespace-nowrap"
+                  title="Kural ihlali olmadan Cumartesi ve Pazar nöbetlerini personellere eşit dağıtır"
+                >
+                  <CalendarRange className="w-3.5 h-3.5" />
+                  Haftasonunu Eşit Dağıt
+                </button>
+                <button
+                  type="button"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndoSchedule}
+                  className="inline-flex items-center gap-1 px-2.5 py-2.5 text-xs font-bold text-slate-100 bg-slate-800/90 hover:bg-slate-700 rounded-xl shadow-md border border-slate-500/50 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={
+                    undoStack.length > 0
+                      ? `Geri Al: ${undoStack[undoStack.length - 1].label} (${undoStack.length})`
+                      : 'Geri alınacak değişiklik yok'
+                  }
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  Geri Al{undoStack.length > 0 ? ` (${undoStack.length})` : ''}
+                </button>
+                <button
+                  type="button"
+                  disabled={redoStack.length === 0}
+                  onClick={handleRedoSchedule}
+                  className="inline-flex items-center gap-1 px-2.5 py-2.5 text-xs font-bold text-slate-100 bg-slate-800/90 hover:bg-slate-700 rounded-xl shadow-md border border-slate-500/50 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={
+                    redoStack.length > 0
+                      ? `İleri Al: ${redoStack[redoStack.length - 1].label} (${redoStack.length})`
+                      : 'İleri alınacak değişiklik yok'
+                  }
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                  İleri Al{redoStack.length > 0 ? ` (${redoStack.length})` : ''}
                 </button>
                 <button
                   type="button"
@@ -1000,9 +1149,19 @@ function SchedulerApp({
             onSelectAlternative={handleSelectAlternative}
             onGenerateMoreAlternatives={handleGenerateMoreAlternatives}
             overtimeBalanceFeedback={overtimeBalanceFeedback}
+            weekendBalanceFeedback={weekendBalanceFeedback}
             onBalanceOvertime={handleBalanceOvertime}
+            onBalanceWeekends={handleBalanceWeekends}
             onUpdateOvertimeBalanceScope={handleUpdateOvertimeBalanceScope}
             onManualUpdateAssignments={handleManualUpdateAssignments}
+            canUndoSchedule={undoStack.length > 0}
+            canRedoSchedule={redoStack.length > 0}
+            undoCount={undoStack.length}
+            redoCount={redoStack.length}
+            lastUndoLabel={undoStack[undoStack.length - 1]?.label}
+            lastRedoLabel={redoStack[redoStack.length - 1]?.label}
+            onUndoSchedule={handleUndoSchedule}
+            onRedoSchedule={handleRedoSchedule}
             onRegenerate={handleGenerateSchedule}
             onBackToValidation={() => setCurrentStep(5)}
           />
@@ -1030,6 +1189,13 @@ function SchedulerApp({
           </span>
         </div>
       </footer>
+
+      {/* Dismissible Updates Modal (shown only on initial load / page refresh when unread) */}
+      <UpdatesModal
+        isOpen={isUpdatesModalOpen}
+        onClose={() => setIsUpdatesModalOpen(false)}
+        onMarkAsRead={handleMarkUpdatesRead}
+      />
 
       {/* Comprehensive Backup & Restore Modal */}
       <BackupRestoreModal

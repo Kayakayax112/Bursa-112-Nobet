@@ -19,6 +19,7 @@ import {
   ScheduleResult,
   StationWorkspaceData,
   TURKISH_MONTHS,
+  WeekendBalanceResult,
   WORKER_DRIVER_2_ID,
   WORKER_DRIVER_ID,
 } from '../types/models';
@@ -55,6 +56,8 @@ import {
   Trash2,
   AlertTriangle,
   Undo2,
+  Redo2,
+  CalendarRange,
   X,
   Star,
   Lightbulb,
@@ -85,9 +88,19 @@ interface StepScheduleResultProps {
   onSelectAlternative?: (index: number) => void;
   onGenerateMoreAlternatives?: () => void;
   overtimeBalanceFeedback?: OvertimeBalanceResult | null;
+  weekendBalanceFeedback?: WeekendBalanceResult | null;
   onBalanceOvertime?: (maxSplits: OvertimeSplitCap, preferredSplitPersonIds?: string[]) => void;
+  onBalanceWeekends?: () => void;
   onUpdateOvertimeBalanceScope?: (scope: OvertimeBalanceScope) => void;
   onManualUpdateAssignments?: (nextAssignments: DailyAssignment[]) => void;
+  canUndoSchedule?: boolean;
+  canRedoSchedule?: boolean;
+  undoCount?: number;
+  redoCount?: number;
+  lastUndoLabel?: string;
+  lastRedoLabel?: string;
+  onUndoSchedule?: () => void;
+  onRedoSchedule?: () => void;
   onRegenerate: () => void;
   onBackToValidation: () => void;
 }
@@ -102,9 +115,19 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
   onSelectAlternative,
   onGenerateMoreAlternatives,
   overtimeBalanceFeedback,
+  weekendBalanceFeedback = null,
   onBalanceOvertime,
+  onBalanceWeekends,
   onUpdateOvertimeBalanceScope,
   onManualUpdateAssignments,
+  canUndoSchedule = false,
+  canRedoSchedule = false,
+  undoCount = 0,
+  redoCount = 0,
+  lastUndoLabel,
+  lastRedoLabel,
+  onUndoSchedule,
+  onRedoSchedule,
   onRegenerate,
   onBackToValidation,
 }) => {
@@ -1467,8 +1490,103 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
                 <Scale className="w-3.5 h-3.5 text-amber-600" />
                 Eşit Dağıt — 4× 12+12
               </button>
+
+              {/* Haftasonunu Eşit Dağıt Button */}
+              {onBalanceWeekends && (
+                <button
+                  type="button"
+                  onClick={onBalanceWeekends}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-extrabold rounded-xl border transition-all cursor-pointer whitespace-nowrap bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white border-orange-700 shadow-sm"
+                  title="Kural ihlali olmadan Cumartesi ve Pazar nöbetlerini personellere eşit dağıtır (toplam aylık mesai saatleri korunur)"
+                >
+                  <CalendarRange className="w-3.5 h-3.5" />
+                  Haftasonunu Eşit Dağıt
+                </button>
+              )}
+
+              {/* Sequential Undo / Redo Buttons */}
+              {(onUndoSchedule || onRedoSchedule) && (
+                <div className="inline-flex items-center gap-1.5 pl-1">
+                  <button
+                    type="button"
+                    disabled={!canUndoSchedule}
+                    onClick={onUndoSchedule}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-extrabold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+                    title={
+                      canUndoSchedule && lastUndoLabel
+                        ? `Geri Al: ${lastUndoLabel} (${undoCount})`
+                        : 'Geri alınacak değişiklik yok'
+                    }
+                  >
+                    <Undo2 className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>Geri Al{undoCount > 0 ? ` (${undoCount})` : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canRedoSchedule}
+                    onClick={onRedoSchedule}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-extrabold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+                    title={
+                      canRedoSchedule && lastRedoLabel
+                        ? `İleri Al: ${lastRedoLabel} (${redoCount})`
+                        : 'İleri alınacak değişiklik yok'
+                    }
+                  >
+                    <Redo2 className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>İleri Al{redoCount > 0 ? ` (${redoCount})` : ''}</span>
+                  </button>
+                </div>
+              )}
             </div>
             </div>
+          </div>
+        )}
+
+        {/* Weekend Balance Feedback Panel */}
+        {weekendBalanceFeedback && (
+          <div className="mt-4 p-4 rounded-xl border-2 border-amber-300 bg-amber-50/90 text-amber-950 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+                  <CalendarRange className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>{weekendBalanceFeedback.statusMessage}</span>
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  {weekendBalanceFeedback.detailedMessage}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums shrink-0">
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-extrabold text-amber-900">
+                  Değişim: {weekendBalanceFeedback.swapsCount}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 border border-emerald-300 font-extrabold text-emerald-900">
+                  Kural İhlali: {weekendBalanceFeedback.strictViolationsCount}
+                </span>
+              </div>
+            </div>
+            {weekendBalanceFeedback.personStats.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {weekendBalanceFeedback.personStats.map((ps) => {
+                  const changed = ps.beforeDays !== ps.afterDays || ps.beforeHours !== ps.afterHours;
+                  return (
+                    <span
+                      key={ps.personId}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border font-mono tabular-nums ${
+                        changed
+                          ? 'bg-amber-200/80 border-amber-400 text-amber-950'
+                          : 'bg-white border-amber-200 text-slate-700'
+                      }`}
+                    >
+                      {ps.name}:{' '}
+                      {changed
+                        ? `${ps.beforeDays}→${ps.afterDays}g`
+                        : `${ps.afterDays}g`}{' '}
+                      (Cmt:{ps.saturdayCount}/Paz:{ps.sundayCount})
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1754,16 +1872,43 @@ export const StepScheduleResult: React.FC<StepScheduleResultProps> = ({
                   {lastManualActionMsg ? ` (${lastManualActionMsg})` : ''}
                 </span>
               </div>
-              {manualHistory.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleUndoManualEdit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-900 font-extrabold hover:bg-indigo-100 transition-colors cursor-pointer shrink-0"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  Son Manuel Değişikliği Geri Al
-                </button>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {onUndoSchedule || onRedoSchedule ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canUndoSchedule}
+                      onClick={onUndoSchedule}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-900 font-extrabold hover:bg-indigo-100 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={lastUndoLabel ? `Geri Al: ${lastUndoLabel}` : 'Geri alınacak değişiklik yok'}
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      Geri Al{undoCount > 0 ? ` (${undoCount})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canRedoSchedule}
+                      onClick={onRedoSchedule}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-900 font-extrabold hover:bg-indigo-100 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={lastRedoLabel ? `İleri Al: ${lastRedoLabel}` : 'İleri alınacak değişiklik yok'}
+                    >
+                      <Redo2 className="w-3.5 h-3.5" />
+                      İleri Al{redoCount > 0 ? ` (${redoCount})` : ''}
+                    </button>
+                  </>
+                ) : (
+                  manualHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndoManualEdit}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-900 font-extrabold hover:bg-indigo-100 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      Son Manuel Değişikliği Geri Al
+                    </button>
+                  )
+                )}
+              </div>
             </div>
 
             {/* Active 2-Shift Swap Bar */}

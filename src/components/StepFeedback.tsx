@@ -5,7 +5,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
+  Bell,
+  Sparkles,
 } from 'lucide-react';
+import { UpdatesListContent } from './UpdatesModal';
+import { getNewUpdatesCount } from '../data/appUpdates';
 
 const FEEDBACK_ENDPOINT =
   'https://script.google.com/macros/s/AKfycbxl5qk1emaaFa4RbR5lF9wViAl07QViGL6yUdoqk7XgcrWy_6kaQ6RP-7JIpAB0FutzZg/exec';
@@ -44,6 +48,7 @@ function saveLastSentTimestamp(timestamp: number): void {
 }
 
 export const StepFeedback: React.FC = () => {
+  const [sectionTab, setSectionTab] = useState<'UPDATES' | 'FEEDBACK'>('UPDATES');
   const [tur, setTur] = useState<FeedbackType>(FEEDBACK_TYPES[0]);
   const [adSoyad, setAdSoyad] = useState<string>('');
   const [mesaj, setMesaj] = useState<string>('');
@@ -162,6 +167,7 @@ export const StepFeedback: React.FC = () => {
   };
 
   const trimmedLength = mesaj.trim().length;
+  const newUpdatesCount = getNewUpdatesCount();
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -169,19 +175,64 @@ export const StepFeedback: React.FC = () => {
         {/* Card Header */}
         <div className="bg-gradient-to-r from-sky-600 to-indigo-600 px-6 py-5 text-white flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-            <MessageSquarePlus className="w-5 h-5 text-white" />
+            {sectionTab === 'UPDATES' ? (
+              <Bell className="w-5 h-5 text-white" />
+            ) : (
+              <MessageSquarePlus className="w-5 h-5 text-white" />
+            )}
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-tight">
-              Geliştirme &amp; Geri Bildirim
+              Güncelleme ve Geri Bildirim
             </h1>
             <p className="text-xs sm:text-sm text-sky-100 mt-0.5">
-              Karşılaştığınız sorunları veya yeni özellik önerilerinizi iletin.
+              {sectionTab === 'UPDATES'
+                ? 'Uygulamaya eklenen son özellikleri ve güncelleme tarihlerini görüntüleyin.'
+                : 'Karşılaştığınız sorunları veya yeni özellik önerilerinizi iletin.'}
             </p>
           </div>
         </div>
 
-        {/* Form Body */}
+        {/* Sub-Tabs: Güncellemeler / Geri Bildirim */}
+        <div className="px-6 pt-4 pb-0 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSectionTab('UPDATES')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-extrabold rounded-t-xl border border-b-0 transition-all cursor-pointer ${
+              sectionTab === 'UPDATES'
+                ? 'bg-white text-indigo-700 border-slate-200 shadow-xs -mb-px'
+                : 'bg-transparent text-slate-600 border-transparent hover:text-indigo-700 hover:bg-white/60'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span>Güncellemeler</span>
+            {newUpdatesCount > 0 && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                <Sparkles className="w-2.5 h-2.5" />
+                {newUpdatesCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('FEEDBACK')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-extrabold rounded-t-xl border border-b-0 transition-all cursor-pointer ${
+              sectionTab === 'FEEDBACK'
+                ? 'bg-white text-indigo-700 border-slate-200 shadow-xs -mb-px'
+                : 'bg-transparent text-slate-600 border-transparent hover:text-indigo-700 hover:bg-white/60'
+            }`}
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            <span>Geri Bildirim</span>
+          </button>
+        </div>
+
+        {/* Sub-Tab Body */}
+        {sectionTab === 'UPDATES' ? (
+          <div className="p-6">
+            <UpdatesListContent />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="p-6 space-y-5" noValidate>
           {successMessage && (
             <div
@@ -305,6 +356,7 @@ export const StepFeedback: React.FC = () => {
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

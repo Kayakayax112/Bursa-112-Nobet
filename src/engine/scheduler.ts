@@ -6,6 +6,7 @@ import {
   doesShiftOverlapDontWant,
   doIntraDayShiftsOverlap,
   formatDateTR,
+  formatMonthYearTR,
   getDaysInMonth,
   getDualWorkerDriverMonthStats,
   getDualWorkerDriverShiftPair,
@@ -20,6 +21,7 @@ import {
   OvertimeBalanceResult,
   OvertimeSplitCap,
   OvertimeSplitDetail,
+  parseDateStr,
   Person,
   PersonMonthlySummary,
   Preference,
@@ -29,6 +31,8 @@ import {
   ScheduleSuggestion,
   StationWorkspaceData,
   ValidationIssue,
+  WeekendBalancePersonStat,
+  WeekendBalanceResult,
   WORKER_DRIVER_ID,
   WorkModel,
 } from '../types/models';
@@ -9592,4 +9596,358 @@ export function generateScheduleSuggestions(
  * Alias for `generateMonthlySchedule` to provide the centralized shift distribution entry point.
  */
 export const distributeShifts = generateMonthlySchedule;
+
+/**
+ * Distributes Saturday and Sunday shifts as evenly as possible among eligible personnel
+ * within each pool (ES/YSP and SRC) using rule-compliant same-duration Weekend <-> Weekday swaps.
+ * Preserves every person's exact total monthly hours and overtime, fixed assignments, satisfied WANT
+ * requests, worker-driver rules, and creates zero new rule violations.
+ */
+export function balanceScheduleWeekends(
+  baseResult: ScheduleResult,
+  data: StationWorkspaceData
+): WeekendBalanceResult {
+  const { year, month } = data.settings;
+  const cloneAssignments = (list: DailyAssignment[]): DailyAssignment[] =>
+    list.map((d) => ({
+      ...d,
+      es: d.es.map((s) => ({ ...s })),
+      ysp: d.ysp.map((s) => ({ ...s })),
+      src: d.src.map((s) => ({ ...s })),
+    }));
+
+  const isWeekendDate = (dateStr: string): boolean => {
+    const { year: y, month: m, day: d } = parseDateStr(dateStr);
+    const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
+    return dow === 0 || dow === 6;
+  };
+
+  const getDow = (dateStr: string): number => {
+    const { year: y, month: m, day: d } = parseDateStr(dateStr);
+    return new Date(y, m - 1, d, 12, 0, 0).getDay();
+  };
+
+  const roleToKey = (role: RoleType): 'es' | 'ysp' | 'src' =>
+    role === 'ES' ? 'es' : role === 'YSP' ? 'ysp' : 'src';
+
+  const personMap = new Map<string, Person>(data.personnel.map((p) => [p.id, p]));
+
+  const isPersonEligibleForRole = (p: Person, role: RoleType): boolean => {
+    if (role === 'ES') return canTitleBeES(p.title) && p.canES;
+    if (role === 'YSP') return p.canYSP;
+    return p.canSRC;
+  };
+
+  const isLockedUserShift = (dateStr: string, seg: AssignmentSegment): boolean => {
+    if (isWorkerDriverId(seg.personId)) return true;
+    if (seg.role === 'SRC') {
+      if (data.fixedSRC.some((f) => f.personId === seg.personId && f.date === dateStr)) {
+        return true;
+      }
+    } else if (
+      data.workModels.some(
+        (wm) => wm.personId === seg.personId && wm.date === dateStr && wm.role === seg.role
+      )
+    ) {
+      return true;
+    }
+    if (
+      data.preferences.some(
+        (pref) =>
+          pref.personId === seg.personId &&
+          pref.date === dateStr &&
+          pref.type === 'WANT'
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const computeWeekendMetrics = (sched: DailyAssignment[]) => {
+    const hoursMap = new Map<string, number>();
+    const satMap = new Map<string, number>();
+    const sunMap = new Map<string, number>();
+    const daySetMap = new Map<string, Set<string>>();
+    for (const p of data.personnel) {
+      hoursMap.set(p.id, 0);
+      satMap.set(p.id, 0);
+      sunMap.set(p.id, 0);
+      daySetMap.set(p.id, new Set<string>());
+    }
+    for (const day of sched) {
+      const dow = getDow(day.date);
+      if (dow !== 0 && dow !== 6) continue;
+      for (const seg of [...day.es, ...day.ysp, ...day.src]) {
+        if (isWorkerDriverId(seg.personId) || !hoursMap.has(seg.personId)) continue;
+        hoursMap.set(seg.personId, (hoursMap.get(seg.personId) || 0) + seg.hours);
+        const dSet = daySetMap.get(seg.personId)!;
+        if (!dSet.has(day.date)) {
+          dSet.add(day.date);
+          if (dow === 6) satMap.set(seg.personId, (satMap.get(seg.personId) || 0) + 1);
+          else sunMap.set(seg.personId, (sunMap.get(seg.personId) || 0) + 1);
+        }
+      }
+    }
+    return { hoursMap, satMap, sunMap, daySetMap };
+  };
+
+  const getPoolVariance = (
+    poolIds: string[],
+    hoursMap: Map<string, number>
+  ): { sumSq: number; spread: number } => {
+    if (poolIds.length <= 1) return { sumSq: 0, spread: 0 };
+    const vals = poolIds.map((id) => hoursMap.get(id) || 0);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const sumSq = vals.reduce((acc, v) => acc + (v - mean) * (v - mean), 0);
+    const spread = Math.max(...vals) - Math.min(...vals);
+    return { sumSq, spread };
+  };
+
+  const countExistingExtraSplits = (sched: DailyAssignment[]): number => {
+    let splits = 0;
+    for (const day of sched) {
+      if (day.es.length > 1) splits++;
+      if (day.ysp.length > 1) splits++;
+      const nonWorkerSrc = day.src.filter((s) => !isWorkerDriverId(s.personId));
+      if (nonWorkerSrc.length > 1) splits++;
+    }
+    return splits;
+  };
+
+  const working = cloneAssignments(baseResult.assignments);
+  const allowedExtraSplits = countExistingExtraSplits(working);
+
+  const countIssues = (sched: DailyAssignment[]) => {
+    const issues = runFinalValidator(sched, data, allowedExtraSplits);
+    let errors = 0;
+    let avoidIssues = 0;
+    let minimizeIssues = 0;
+    let conflictIssues = 0;
+    for (const iss of issues) {
+      if (iss.severity === 'ERROR') errors++;
+      if (iss.ruleId.includes('AVOID_EVERY_OTHER')) avoidIssues++;
+      if (iss.ruleId.includes('MINIMIZE_EVERY_OTHER')) minimizeIssues++;
+      if (iss.ruleId.includes('CONFLICT_PAIR')) conflictIssues++;
+    }
+    return { errors, avoidIssues, minimizeIssues, conflictIssues, issues };
+  };
+
+  const beforeMetrics = computeWeekendMetrics(working);
+  const baseCounts = countIssues(working);
+
+  const healthIds = data.personnel.filter((p) => p.primaryPool === 'ES_YSP').map((p) => p.id);
+  const srcIds = data.personnel.filter((p) => p.primaryPool === 'SRC').map((p) => p.id);
+
+  // Also check `avoidEveryOtherDay` count directly using summaries so soft constraints never regress
+  const getSoftCounts = (sched: DailyAssignment[]) => {
+    const sums = computeMonthlySummaries(sched, data);
+    let avoidEo = 0;
+    let minEo = 0;
+    let wantSat = 0;
+    for (const s of sums) {
+      const p = personMap.get(s.personId);
+      if (p?.avoidEveryOtherDay) avoidEo += s.everyOtherCount;
+      if (p?.minimizeEveryOtherDay) minEo += s.everyOtherCount;
+    }
+    for (const pref of data.preferences) {
+      if (pref.type !== 'WANT') continue;
+      const day = sched.find((d) => d.date === pref.date);
+      if (!day) continue;
+      if ([...day.es, ...day.ysp, ...day.src].some((s) => s.personId === pref.personId)) {
+        wantSat++;
+      }
+    }
+    return { avoidEo, minEo, wantSat };
+  };
+
+  let currSoft = getSoftCounts(working);
+  let swapsCount = 0;
+  const maxIterations = 60;
+
+  for (let iter = 0; iter < maxIterations; iter++) {
+    const metrics = computeWeekendMetrics(working);
+    const currHealthVar = getPoolVariance(healthIds, metrics.hoursMap);
+    const currSrcVar = getPoolVariance(srcIds, metrics.hoursMap);
+
+    type SwapCandidate = {
+      wkDayIdx: number;
+      wkRole: RoleType;
+      wkSegIdx: number;
+      wdDayIdx: number;
+      wdRole: RoleType;
+      wdSegIdx: number;
+      gain: number;
+      dayTypeGain: number;
+    };
+
+    const candidates: SwapCandidate[] = [];
+
+    for (let wkIdx = 0; wkIdx < working.length; wkIdx++) {
+      const wkDay = working[wkIdx];
+      if (!isWeekendDate(wkDay.date)) continue;
+      const wkDow = getDow(wkDay.date);
+
+      for (const wkRole of ['ES', 'YSP', 'SRC'] as const) {
+        const wkKey = roleToKey(wkRole);
+        const wkSegs = wkDay[wkKey];
+        for (let wkSegIdx = 0; wkSegIdx < wkSegs.length; wkSegIdx++) {
+          const wkSeg = wkSegs[wkSegIdx];
+          if (isLockedUserShift(wkDay.date, wkSeg)) continue;
+          const donor = personMap.get(wkSeg.personId);
+          if (!donor) continue;
+          if (wkSeg.isSupport) continue;
+
+          const poolIds = donor.primaryPool === 'SRC' ? srcIds : healthIds;
+          const currVar = donor.primaryPool === 'SRC' ? currSrcVar : currHealthVar;
+          const donorHours = metrics.hoursMap.get(donor.id) || 0;
+          const donorDowCount =
+            wkDow === 6 ? metrics.satMap.get(donor.id) || 0 : metrics.sunMap.get(donor.id) || 0;
+
+          for (let wdIdx = 0; wdIdx < working.length; wdIdx++) {
+            const wdDay = working[wdIdx];
+            if (isWeekendDate(wdDay.date)) continue;
+
+            const compatibleRoles: RoleType[] =
+              donor.primaryPool === 'SRC' ? ['SRC'] : ['ES', 'YSP'];
+
+            for (const wdRole of compatibleRoles) {
+              const wdKey = roleToKey(wdRole);
+              const wdSegs = wdDay[wdKey];
+              for (let wdSegIdx = 0; wdSegIdx < wdSegs.length; wdSegIdx++) {
+                const wdSeg = wdSegs[wdSegIdx];
+                if (wdSeg.personId === donor.id) continue;
+                if (wdSeg.isSupport) continue;
+                if (wdSeg.hours !== wkSeg.hours || wdSeg.startTime !== wkSeg.startTime) continue;
+                if (isLockedUserShift(wdDay.date, wdSeg)) continue;
+
+                const recv = personMap.get(wdSeg.personId);
+                if (!recv || recv.primaryPool !== donor.primaryPool) continue;
+                if (!isPersonEligibleForRole(donor, wdRole)) continue;
+                if (!isPersonEligibleForRole(recv, wkRole)) continue;
+
+                const recvHours = metrics.hoursMap.get(recv.id) || 0;
+                if (donorHours - recvHours <= 0) continue;
+
+                // Simulated variance change for moving `wkSeg.hours` from donor to recv
+                const nextHoursMap = new Map(metrics.hoursMap);
+                nextHoursMap.set(donor.id, donorHours - wkSeg.hours);
+                nextHoursMap.set(recv.id, recvHours + wkSeg.hours);
+                const nextVar = getPoolVariance(poolIds, nextHoursMap);
+
+                const gain = currVar.sumSq - nextVar.sumSq;
+                if (gain <= 0.001) continue;
+
+                const recvDowCount =
+                  wkDow === 6
+                    ? metrics.satMap.get(recv.id) || 0
+                    : metrics.sunMap.get(recv.id) || 0;
+                const dayTypeGain = donorDowCount - recvDowCount;
+
+                candidates.push({
+                  wkDayIdx: wkIdx,
+                  wkRole,
+                  wkSegIdx,
+                  wdDayIdx: wdIdx,
+                  wdRole,
+                  wdSegIdx,
+                  gain,
+                  dayTypeGain,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    candidates.sort((a, b) => {
+      if (Math.abs(b.gain - a.gain) > 0.001) return b.gain - a.gain;
+      return b.dayTypeGain - a.dayTypeGain;
+    });
+
+    let accepted = false;
+    for (const c of candidates) {
+      const testSched = cloneAssignments(working);
+      const wkSeg = testSched[c.wkDayIdx][roleToKey(c.wkRole)][c.wkSegIdx];
+      const wdSeg = testSched[c.wdDayIdx][roleToKey(c.wdRole)][c.wdSegIdx];
+      const tmp = wkSeg.personId;
+      wkSeg.personId = wdSeg.personId;
+      wdSeg.personId = tmp;
+
+      const check = countIssues(testSched);
+      if (check.errors > baseCounts.errors) continue;
+      if (check.avoidIssues > baseCounts.avoidIssues) continue;
+      if (check.conflictIssues > baseCounts.conflictIssues) continue;
+
+      const testSoft = getSoftCounts(testSched);
+      if (testSoft.wantSat < currSoft.wantSat) continue;
+      if (testSoft.avoidEo > currSoft.avoidEo) continue;
+      if (testSoft.minEo > currSoft.minEo) continue;
+
+      working.splice(0, working.length, ...testSched);
+      currSoft = testSoft;
+      swapsCount++;
+      accepted = true;
+      break;
+    }
+
+    if (!accepted) break;
+  }
+
+  const afterMetrics = computeWeekendMetrics(working);
+  const finalIssues = runFinalValidator(working, data, allowedExtraSplits);
+  const finalSummaries = computeMonthlySummaries(working, data);
+  const strictViolationsCount = finalIssues.filter((i) => i.severity === 'ERROR').length;
+
+  const personStats: WeekendBalancePersonStat[] = data.personnel.map(
+    (p) => ({
+      personId: p.id,
+      name: p.name,
+      primaryPool: p.primaryPool,
+      beforeDays: beforeMetrics.daySetMap.get(p.id)?.size || 0,
+      afterDays: afterMetrics.daySetMap.get(p.id)?.size || 0,
+      beforeHours: beforeMetrics.hoursMap.get(p.id) || 0,
+      afterHours: afterMetrics.hoursMap.get(p.id) || 0,
+      saturdayCount: afterMetrics.satMap.get(p.id) || 0,
+      sundayCount: afterMetrics.sunMap.get(p.id) || 0,
+    })
+  );
+
+  const healthRangeBefore = getPoolVariance(healthIds, beforeMetrics.hoursMap).spread;
+  const healthRangeAfter = getPoolVariance(healthIds, afterMetrics.hoursMap).spread;
+  const srcRangeBefore = getPoolVariance(srcIds, beforeMetrics.hoursMap).spread;
+  const srcRangeAfter = getPoolVariance(srcIds, afterMetrics.hoursMap).spread;
+
+  const updatedResult: ScheduleResult = {
+    ...baseResult,
+    success: true,
+    assignments: working,
+    summaries: finalSummaries,
+    validationIssues: finalIssues,
+  };
+
+  const monthLabel = formatMonthYearTR(year, month, false);
+  const statusMessage =
+    swapsCount > 0
+      ? `Haftasonu nöbetleri dengelendi (${swapsCount} karşılıklı değişim yapıldı).`
+      : 'Haftasonu dağılımı mevcut kurallarla zaten mümkün olan en dengeli durumda.';
+
+  const detailedMessage =
+    swapsCount > 0
+      ? `${monthLabel} için Cumartesi ve Pazar nöbetleri aynı süreli hafta içi nöbetleriyle takas edildi. Sağlıkçı farkı: ${healthRangeBefore}s → ${healthRangeAfter}s, Sürücü farkı: ${srcRangeBefore}s → ${srcRangeAfter}s. Toplam aylık mesai saatleri değişmedi.`
+      : `Kural ihlali, sabit görev veya özel istek bozulmadan daha eşit bir haftasonu değişimi bulunamadı. Sağlıkçı farkı: ${healthRangeAfter}s, Sürücü farkı: ${srcRangeAfter}s.`;
+
+  return {
+    scheduleResult: updatedResult,
+    applied: swapsCount > 0,
+    swapsCount,
+    strictViolationsCount,
+    isValid: strictViolationsCount <= baseCounts.errors,
+    statusMessage,
+    detailedMessage,
+    personStats,
+  };
+}
+
 

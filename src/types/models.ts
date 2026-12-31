@@ -527,6 +527,29 @@ export interface OvertimeBalanceResult {
   detailedMessage: string;
 }
 
+export interface WeekendBalancePersonStat {
+  personId: string;
+  name: string;
+  primaryPool: PrimaryPool;
+  beforeDays: number;
+  afterDays: number;
+  beforeHours: number;
+  afterHours: number;
+  saturdayCount: number;
+  sundayCount: number;
+}
+
+export interface WeekendBalanceResult {
+  scheduleResult: ScheduleResult;
+  applied: boolean;
+  swapsCount: number;
+  strictViolationsCount: number;
+  isValid: boolean;
+  statusMessage: string;
+  detailedMessage: string;
+  personStats: WeekendBalancePersonStat[];
+}
+
 export type ScheduleSuggestionCategory =
   | 'SPLIT_PREVENTION'
   | 'REQUEST_IMPACT'
